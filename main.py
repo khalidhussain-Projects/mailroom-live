@@ -1,21 +1,56 @@
 import sys
+from datetime import date, timedelta
 
-from mailroom import read_subscribers, count_emails, count_group
+from mailroom import read_subscribers, count_emails, count_group, count_joined_since, next_send_date
 
 DATA_FILE = "data/subscribers.csv"
 GROUPS = ["frequent-travellers", "students-abroad", "pilgrims-abroad"]
 
 
-def show_subscribers():
+def get_option(words, name):
+    # Return the word right after `name`, e.g. "30" for "--since-days 30".
+    # Return "" if the option wasn't typed.
+    if name in words:
+        position = words.index(name)
+        if position + 1 < len(words):
+            return words[position + 1]
+    return ""
+
+
+def get_run_date(words):
+    # The ONLY place that may read today's date.
+    text = get_option(words, "--run-date")
+    if text:
+        return date.fromisoformat(text)
+    return date.today()
+
+
+def show_subscribers(words):
     content = read_subscribers(DATA_FILE)
     print(f"Total subscribers: {count_emails(content)}")
     for group in GROUPS:
         print(f"  {group}: {count_group(content, group)}")
 
+    since_days = get_option(words, "--since-days")
+    if since_days:
+        days = int(since_days)
+        run_date = get_run_date(words)
+        joined = count_joined_since(content, run_date, days)
+        start_date = run_date - timedelta(days=days)
+        print(f"Joined in the last {days} days ({start_date} to {run_date}): {joined}")
+
+
+def show_next_send(words):
+    run_date = get_run_date(words)
+    print(f"Next send: {next_send_date(run_date)}")
+
 
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] == "subscribers":
-        show_subscribers()
+    words = sys.argv[1:]  # everything typed after the program name
+    if len(words) > 0 and words[0] == "subscribers":
+        show_subscribers(words)
+    elif len(words) > 0 and words[0] == "next-send":
+        show_next_send(words)
     else:
         print("Hello from mailroom-live!")
 

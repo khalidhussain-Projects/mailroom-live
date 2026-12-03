@@ -32,10 +32,13 @@ Allowed so far:
 - Command-line arguments: `import sys`, `sys.argv` as a list of the words
   typed after the program name
 
+- Dates (13.9, started): `from datetime import date, timedelta`,
+  `date(y, m, d)`, comparing dates, `timedelta(days=n)`, `.weekday()`,
+  `date.fromisoformat()`, and `date.today()` (command line only — see rule below)
+
 Explicitly **not yet covered — do not use until the learner has done the
 corresponding lesson**:
 - Writing files (13.8 covers reading; writing hasn't been taught yet)
-- Working with dates (13.9)
 - try/except error handling (not yet covered — 13.10 is about *reading*
   errors/tracebacks, not handling them)
 - Classes / OOP (not covered anywhere in Chapter 13)
@@ -59,6 +62,10 @@ reflect the new ceiling.
   5. **Make** — have the learner build something new using the concept.
 - Do **not** connect to or use the AgentFactory MCP connector for this
   project — the learner has explicitly opted out of it for this work.
+- **Dates rule: never read today's date inside the logic.** Functions in
+  `mailroom.py` must take the run date as a parameter. Only the command line
+  (`main.py`) may call `date.today()`, and only when `--run-date` isn't given.
+  This keeps `check.py` able to test any date.
 - Keep code simple and readable over clever. No premature abstractions,
   no classes, no error handling beyond what's been taught.
 
