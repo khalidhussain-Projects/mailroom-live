@@ -66,6 +66,8 @@ reflect the new ceiling.
   `mailroom.py` must take the run date as a parameter. Only the command line
   (`main.py`) may call `date.today()`, and only when `--run-date` isn't given.
   This keeps `check.py` able to test any date.
+- **When something breaks, show the full error first.** Paste the complete
+  traceback exactly as printed, before changing any code or data.
 - Keep code simple and readable over clever. No premature abstractions,
   no classes, no error handling beyond what's been taught.
 

@@ -1,7 +1,7 @@
 import sys
 from datetime import date, timedelta
 
-from mailroom import read_subscribers, count_emails, count_group, count_joined_since, next_send_date
+from mailroom import read_subscribers, count_emails, count_group, count_joined_since, next_send_date, find_bad_dates
 
 DATA_FILE = "data/subscribers.csv"
 GROUPS = ["frequent-travellers", "students-abroad", "pilgrims-abroad"]
@@ -38,6 +38,8 @@ def show_subscribers(words):
         joined = count_joined_since(content, run_date, days)
         start_date = run_date - timedelta(days=days)
         print(f"Joined in the last {days} days ({start_date} to {run_date}): {joined}")
+        for bad in find_bad_dates(content):
+            print(f"  Skipped bad date for {bad}")
 
 
 def show_next_send(words):
