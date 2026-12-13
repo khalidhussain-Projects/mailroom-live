@@ -69,6 +69,10 @@ reflect the new ceiling.
   `mailroom.py` must take the run date as a parameter. Only the command line
   (`main.py`) may call `date.today()`, and only when `--run-date` isn't given.
   This keeps the tests in `test_mailroom.py` able to check any date.
+- **The learner owns the test cases.** The learner decides the test cases
+  and their expected answers. Never change an expected answer to make a
+  test pass — change the code instead. If an expected answer looks wrong,
+  stop and say so, and let the learner decide.
 - **When something breaks, show the full error first.** Paste the complete
   traceback exactly as printed, before changing any code or data.
 - Keep code simple and readable over clever. No premature abstractions,

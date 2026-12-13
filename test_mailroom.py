@@ -1,3 +1,4 @@
+
 from datetime import date
 
 from mailroom import (
@@ -8,6 +9,7 @@ from mailroom import (
     next_send_date,
     is_valid_joined_on,
     find_bad_dates,
+    check_subject,
 )
 
 DATA_FILE = "data/subscribers.csv"
@@ -115,3 +117,48 @@ def test_counting_skips_rows_with_bad_dates():
 
 def test_bad_dates_are_listed_with_the_person_name():
     assert find_bad_dates(SAMPLE) == ["Jonas Berg: 2026-02-30", "Mei Lin: 2/30/2026"]
+
+
+# ---- Checking the Subject line of an issue (rule 1 in docs/email-rules.md) ----
+# check_subject() gives back a list of problems; an empty list means the subject is fine.
+
+def test_short_subject_has_no_problems():
+    issue = "Subject: The TPL Life Travelers club opens Monday\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    assert check_subject(issue) == []
+
+
+def test_subject_of_exactly_50_characters_has_no_problems():
+    issue = "Subject: Your TPL Life Travelers pass arrives on Monday now\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    assert check_subject(issue) == []
+
+
+def test_subject_of_51_characters_is_too_long():
+    issue = "Subject: Your TPL Life Travelers pass arrives on Monday now.\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    problems = check_subject(issue)
+    assert len(problems) == 1
+    assert "too long" in problems[0]
+
+
+def test_empty_subject_is_a_problem():
+    issue = "Subject: \nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    problems = check_subject(issue)
+    assert len(problems) == 1
+    assert "empty" in problems[0]
+
+
+def test_subject_of_only_spaces_is_empty():
+    issue = "Subject:      \nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    problems = check_subject(issue)
+    assert len(problems) == 1
+    assert "empty" in problems[0]
+
+
+def test_no_subject_line_is_a_problem():
+    issue = "Preview: Frequent travelers, your first TPL Life ticket is on us.\n\nHi {{first_name}},"
+    assert check_subject(issue) == ["Subject must be the first line"]
+
+
+def test_subject_not_on_the_first_line_is_a_problem():
+    issue = "Hi {{first_name}},\n\nSubject: The TPL Life Travelers club opens Monday\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    assert check_subject(issue) == ["Subject must be the first line"]
+

@@ -121,3 +121,21 @@ def next_send_date(run_date):
     while day.weekday() != 0:
         day = day + timedelta(days=1)
     return day
+
+
+def check_subject(issue_text):
+    # Rule 1 in docs/email-rules.md: the file must START with a Subject line,
+    # and the subject text (after "Subject:") must be 50 characters or fewer.
+    # Returns a list of problems; an empty list means the subject is fine.
+    lines = issue_text.split("\n")
+    first_line = lines[0]
+
+    if first_line[:8] != "Subject:":
+        return ["Subject must be the first line"]
+
+    subject = first_line[8:].strip()  # the words after "Subject:", no outer spaces
+    if subject == "":
+        return ["Subject is empty"]
+    if len(subject) > 50:
+        return [f"Subject is too long: {len(subject)} characters (max 50)"]
+    return []
