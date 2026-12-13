@@ -1,0 +1,117 @@
+from datetime import date
+
+from mailroom import (
+    read_subscribers,
+    count_emails,
+    count_group,
+    count_joined_since,
+    next_send_date,
+    is_valid_joined_on,
+    find_bad_dates,
+)
+
+DATA_FILE = "data/subscribers.csv"
+
+
+# ---- Reading and counting the real subscriber file ----
+
+def test_reading_the_file_gives_text():
+    content = read_subscribers(DATA_FILE)
+    assert type(content) == str
+
+
+def test_file_has_24_subscribers():
+    content = read_subscribers(DATA_FILE)
+    assert count_emails(content) == 24
+
+
+def test_frequent_travellers_group_has_8_people():
+    content = read_subscribers(DATA_FILE)
+    assert count_group(content, "frequent-travellers") == 8
+
+
+def test_real_file_has_no_bad_dates():
+    content = read_subscribers(DATA_FILE)
+    assert find_bad_dates(content) == []
+
+
+# ---- Date checks: the run date is passed in, never read from the clock ----
+
+def test_30_days_before_nov_20_counts_7_people():
+    # 7 people joined from 2026-10-21 up to 2026-11-20.
+    # That includes Amara Diallo, who joined exactly 30 days before.
+    content = read_subscribers(DATA_FILE)
+    assert count_joined_since(content, date(2026, 11, 20), 30) == 7
+
+
+def test_29_day_window_leaves_out_someone_who_joined_30_days_ago():
+    # Same run date, one day shorter: Amara Diallo drops out.
+    content = read_subscribers(DATA_FILE)
+    assert count_joined_since(content, date(2026, 11, 20), 29) == 6
+
+
+def test_next_send_after_nov_20_is_first_monday_of_december():
+    assert next_send_date(date(2026, 11, 20)) == date(2026, 12, 7)
+
+
+def test_next_send_after_december_is_first_monday_of_next_year():
+    assert next_send_date(date(2026, 12, 7)) == date(2027, 1, 4)
+
+
+# ---- Telling good joined_on dates from bad ones ----
+
+def test_ordinary_date_is_accepted():
+    assert is_valid_joined_on("10/15/2026") == True
+
+
+def test_last_day_of_february_is_accepted():
+    assert is_valid_joined_on("2/28/2026") == True
+
+
+def test_last_day_of_the_year_is_accepted():
+    assert is_valid_joined_on("12/31/2026") == True
+
+
+def test_year_first_date_is_rejected():
+    assert is_valid_joined_on("2026-02-30") == False
+
+
+def test_empty_date_is_rejected():
+    assert is_valid_joined_on("") == False
+
+
+def test_date_without_a_year_is_rejected():
+    assert is_valid_joined_on("10/15") == False
+
+
+def test_date_with_letters_is_rejected():
+    assert is_valid_joined_on("10/x/2026") == False
+
+
+def test_month_13_is_rejected():
+    assert is_valid_joined_on("13/1/2026") == False
+
+
+def test_february_30_is_rejected():
+    assert is_valid_joined_on("2/30/2026") == False
+
+
+# ---- Bad rows: skip them when counting, and report them ----
+
+# A tiny made-up file: 2 good recent rows, 1 good old row, 2 bad rows.
+SAMPLE = """first_name,last_name,email,group,joined_on,consent
+Amara,Diallo,amara@example.com,students-abroad,10/21/2026,waitlist form
+Kwame,Asante,kwame@example.com,students-abroad,11/19/2026,waitlist form
+Ravi,Menon,ravi@example.com,pilgrims-abroad,7/19/2026,waitlist form
+Jonas,Berg,jonas@example.com,pilgrims-abroad,2026-02-30,waitlist form
+Mei,Lin,mei@example.com,pilgrims-abroad,2/30/2026,waitlist form
+"""
+
+
+def test_counting_skips_rows_with_bad_dates():
+    # Amara and Kwame are in the window; Ravi is too old; Jonas and Mei are skipped.
+    assert count_joined_since(SAMPLE, date(2026, 11, 20), 30) == 2
+
+
+def test_bad_dates_are_listed_with_the_person_name():
+    assert find_bad_dates(SAMPLE) == ["Jonas Berg: 2026-02-30", "Mei Lin: 2/30/2026"]

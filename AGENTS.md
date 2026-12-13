@@ -35,6 +35,9 @@ Allowed so far:
 - Dates (13.9, started): `from datetime import date, timedelta`,
   `date(y, m, d)`, comparing dates, `timedelta(days=n)`, `.weekday()`,
   `date.fromisoformat()`, and `date.today()` (command line only — see rule below)
+- Tests with pytest: a test is a plain function whose name starts with
+  `test_`, holding an `assert`. pytest finds and runs them; no fixtures,
+  decorators, or other pytest features yet
 
 Explicitly **not yet covered — do not use until the learner has done the
 corresponding lesson**:
@@ -65,7 +68,7 @@ reflect the new ceiling.
 - **Dates rule: never read today's date inside the logic.** Functions in
   `mailroom.py` must take the run date as a parameter. Only the command line
   (`main.py`) may call `date.today()`, and only when `--run-date` isn't given.
-  This keeps `check.py` able to test any date.
+  This keeps the tests in `test_mailroom.py` able to check any date.
 - **When something breaks, show the full error first.** Paste the complete
   traceback exactly as printed, before changing any code or data.
 - Keep code simple and readable over clever. No premature abstractions,
@@ -78,6 +81,13 @@ reflect the new ceiling.
   - `uv run main.py` — run the program (creates/uses `.venv` automatically)
   - `uv add <package>` — add a dependency
   - `uv sync` — install dependencies from the lock file
+  - `uv run pytest` — run the tests (pytest is a dev dependency)
+  - `uv run pyright` — check the code for type mistakes without running it
+    (pyright is a dev dependency)
+- **Tests:** the checks are now pytest tests in `test_mailroom.py` (the old
+  `check.py` script is gone). One test per behavior, each named for the
+  behavior it checks, e.g. `test_february_30_is_rejected`. Add a new behavior
+  as a new test function, not as an extra `assert` in an existing one.
 - **Python version:** 3.14 (latest stable at project creation), pinned in
   `.python-version` and `pyproject.toml` (`requires-python = ">=3.14"`).
 - **Entry point:** `main.py`, with a `main()` function guarded by
@@ -92,7 +102,7 @@ The project root **is** this `mailroom` folder (not a nested subfolder) —
 mailroom/                (a.k.a. mailroom-live project root)
 ├── main.py            # entry point; imports from mailroom.py
 ├── mailroom.py         # subscriber-counting functions (read_subscribers, count_emails, count_group)
-├── check.py            # standalone tests for the subscriber-counting logic
+├── test_mailroom.py    # pytest tests, one per behavior (run: uv run pytest)
 ├── pyproject.toml      # project metadata + dependencies (managed by uv)
 ├── uv.lock             # exact locked dependency versions (do not hand-edit)
 ├── .python-version     # pins the Python version for uv
