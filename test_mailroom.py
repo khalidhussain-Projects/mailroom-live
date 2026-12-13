@@ -10,6 +10,7 @@ from mailroom import (
     is_valid_joined_on,
     find_bad_dates,
     check_subject,
+    check_issue,
 )
 
 DATA_FILE = "data/subscribers.csv"
@@ -162,3 +163,181 @@ def test_subject_not_on_the_first_line_is_a_problem():
     issue = "Hi {{first_name}},\n\nSubject: The TPL Life Travelers club opens Monday\nPreview: Frequent travelers, your first TPL Life ticket is on us."
     assert check_subject(issue) == ["Subject must be the first line"]
 
+
+def test_lowercase_subject_is_a_problem():
+    # The learner's decision: it must be written exactly "Subject:" with a capital S.
+    issue = "subject: The TPL Life Travelers club opens Monday\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    assert check_subject(issue) == ["Subject must be the first line"]
+
+
+
+# ---- Checking a whole issue against docs/email-rules.md ----
+# check_issue() gives back a list of every problem; an empty list means the issue is fine.
+# Each made-up issue below is the same short issue with ONE thing changed (two for the last).
+
+def test_real_issue_01_has_no_problems():
+    issue = read_subscribers("issues/issue-01.md")
+    assert check_issue(issue) == []
+
+
+def test_preview_of_91_characters_is_one_problem():
+    issue = """Subject: The TPL Life Travelers club opens Monday
+Preview: Frequent travelers, your first TPL Life ticket is on us. Hand-picked by our travel experts.
+
+Hi {{first_name}},
+
+[Join The TPL Life Travelers Club](https://tpllife.example/travelers-club)
+
+Travel well,
+The TPL Life Travelers team
+
+You're getting this because you joined the Globewell Travelers waitlist.
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+    problems = check_issue(issue)
+    assert len(problems) == 1
+    assert "Preview" in problems[0]
+
+
+def test_no_first_name_greeting_is_one_problem():
+    issue = """Subject: The TPL Life Travelers club opens Monday
+Preview: Frequent travelers, your first TPL Life ticket is on us.
+
+Hi there,
+
+[Join The TPL Life Travelers Club](https://tpllife.example/travelers-club)
+
+Travel well,
+The TPL Life Travelers team
+
+You're getting this because you joined the Globewell Travelers waitlist.
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+    problems = check_issue(issue)
+    assert len(problems) == 1
+    assert "first_name" in problems[0]
+
+
+def test_two_links_is_one_problem_even_if_one_is_http():
+    issue = """Subject: The TPL Life Travelers club opens Monday
+Preview: Frequent travelers, your first TPL Life ticket is on us.
+
+Hi {{first_name}},
+
+[Join The TPL Life Travelers Club](https://tpllife.example/travelers-club)
+[See the flights](http://tpllife.example/flights)
+
+Travel well,
+The TPL Life Travelers team
+
+You're getting this because you joined the Globewell Travelers waitlist.
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+    problems = check_issue(issue)
+    assert len(problems) == 1
+    assert "link" in problems[0]
+
+
+def test_only_link_starting_http_is_one_problem():
+    # The learner's decision: the one main link must start https://
+    issue = """Subject: The TPL Life Travelers club opens Monday
+Preview: Frequent travelers, your first TPL Life ticket is on us.
+
+Hi {{first_name}},
+
+[Join The TPL Life Travelers Club](http://tpllife.example/travelers-club)
+
+Travel well,
+The TPL Life Travelers team
+
+You're getting this because you joined the Globewell Travelers waitlist.
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+    problems = check_issue(issue)
+    assert len(problems) == 1
+    assert "https://" in problems[0]
+
+
+def test_no_footer_and_no_greeting_is_two_problems():
+    issue = """Subject: The TPL Life Travelers club opens Monday
+Preview: Frequent travelers, your first TPL Life ticket is on us.
+
+Hello traveler,
+
+[Join The TPL Life Travelers Club](https://tpllife.example/travelers-club)
+
+Travel well,
+The TPL Life Travelers team"""
+    assert len(check_issue(issue)) == 2
+
+
+# ---- Rule 5: a sign-off before the footer ----
+# The learner's decision (option B): the two text lines just above the footer
+# (blank lines skipped) must be a closing line ending in a comma, then a sender line.
+# issue-01 having no problems is already checked above.
+
+def test_link_straight_before_footer_is_one_problem():
+    issue = """Subject: The TPL Life Travelers club opens Monday
+Preview: Frequent travelers, your first TPL Life ticket is on us.
+
+Hi {{first_name}},
+
+[Join The TPL Life Travelers Club](https://tpllife.example/travelers-club)
+
+You're getting this because you joined the Globewell Travelers waitlist.
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+    problems = check_issue(issue)
+    assert len(problems) == 1
+    assert "sign-off" in problems[0]
+
+
+def test_closing_line_without_a_comma_is_one_problem():
+    issue = """Subject: The TPL Life Travelers club opens Monday
+Preview: Frequent travelers, your first TPL Life ticket is on us.
+
+Hi {{first_name}},
+
+[Join The TPL Life Travelers Club](https://tpllife.example/travelers-club)
+
+Travel well
+The TPL Life Travelers team
+
+You're getting this because you joined the Globewell Travelers waitlist.
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+    problems = check_issue(issue)
+    assert len(problems) == 1
+    assert "sign-off" in problems[0]
+
+
+def test_closing_line_with_no_sender_line_is_one_problem():
+    issue = """Subject: The TPL Life Travelers club opens Monday
+Preview: Frequent travelers, your first TPL Life ticket is on us.
+
+Hi {{first_name}},
+
+[Join The TPL Life Travelers Club](https://tpllife.example/travelers-club)
+
+Travel well,
+
+You're getting this because you joined the Globewell Travelers waitlist.
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+    problems = check_issue(issue)
+    assert len(problems) == 1
+    assert "sign-off" in problems[0]
+
+
+# ---- Footer present but not written exactly (the learner's option B) ----
+
+def test_curly_apostrophe_in_footer_names_the_exact_start():
+    # "You’re" with a curly apostrophe, as Word or Google Docs might type it.
+    issue = """Subject: The TPL Life Travelers club opens Monday
+Preview: Frequent travelers, your first TPL Life ticket is on us.
+
+Hi {{first_name}},
+
+[Join The TPL Life Travelers Club](https://tpllife.example/travelers-club)
+
+Travel well,
+The TPL Life Travelers team
+
+You’re getting this because you joined the Globewell Travelers waitlist.
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+    problems = check_issue(issue)
+    assert len(problems) == 1
+    assert "start exactly with" in problems[0]

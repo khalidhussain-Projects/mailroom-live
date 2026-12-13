@@ -1,7 +1,7 @@
 import sys
 from datetime import date, timedelta
 
-from mailroom import read_subscribers, count_emails, count_group, count_joined_since, next_send_date, find_bad_dates
+from mailroom import read_subscribers, count_emails, count_group, count_joined_since, next_send_date, find_bad_dates, check_issue
 
 DATA_FILE = "data/subscribers.csv"
 GROUPS = ["frequent-travellers", "students-abroad", "pilgrims-abroad"]
@@ -47,12 +47,30 @@ def show_next_send(words):
     print(f"Next send: {next_send_date(run_date)}")
 
 
+def run_check(words):
+    # uv run main.py check issues/issue-01.md
+    if len(words) < 2:
+        print("Usage: uv run main.py check <issue file>")
+        sys.exit(1)
+
+    issue = read_subscribers(words[1])  # reads any text file, not just subscribers
+    problems = check_issue(issue)
+    if problems:
+        for problem in problems:
+            print(problem)
+        sys.exit(1)  # exit code 1: something is wrong
+    print("OK")
+    sys.exit(0)  # exit code 0: all good
+
+
 def main():
     words = sys.argv[1:]  # everything typed after the program name
     if len(words) > 0 and words[0] == "subscribers":
         show_subscribers(words)
     elif len(words) > 0 and words[0] == "next-send":
         show_next_send(words)
+    elif len(words) > 0 and words[0] == "check":
+        run_check(words)
     else:
         print("Hello from mailroom-live!")
 
