@@ -31,6 +31,10 @@ Allowed so far:
 - Reading files: `open()`, `.read()` (13.8)
 - Command-line arguments: `import sys`, `sys.argv` as a list of the words
   typed after the program name
+- Exit codes: `sys.exit(0)` for "all good", `sys.exit(1)` for "something is
+  wrong" (taught in plain terms for the `check` command)
+- Small string/list helpers used in the issue checks: `.count()` on text,
+  joining lists with `+`
 
 - Dates (13.9, started): `from datetime import date, timedelta`,
   `date(y, m, d)`, comparing dates, `timedelta(days=n)`, `.weekday()`,
@@ -104,9 +108,17 @@ The project root **is** this `mailroom` folder (not a nested subfolder) —
 
 ```
 mailroom/                (a.k.a. mailroom-live project root)
-├── main.py            # entry point; imports from mailroom.py
-├── mailroom.py         # subscriber-counting functions (read_subscribers, count_emails, count_group)
+├── main.py            # entry point; imports from mailroom.py. Commands:
+│                      #   uv run main.py subscribers [--since-days N] [--run-date YYYY-MM-DD]
+│                      #   uv run main.py next-send [--run-date YYYY-MM-DD]
+│                      #   uv run main.py check <issue file>   (prints problems + exit 1, or OK + exit 0)
+├── mailroom.py         # the logic: subscriber counting, joined_on dates, next-send date,
+│                      #   and issue checks (check_subject … check_footer, check_issue)
 ├── test_mailroom.py    # pytest tests, one per behavior (run: uv run pytest)
+├── data/               # subscribers.csv (and leads.csv)
+├── docs/
+│   └── email-rules.md  # the rules every newsletter issue must follow
+├── issues/             # newsletter issues, e.g. issue-01.md
 ├── pyproject.toml      # project metadata + dependencies (managed by uv)
 ├── uv.lock             # exact locked dependency versions (do not hand-edit)
 ├── .python-version     # pins the Python version for uv
