@@ -73,6 +73,11 @@ reflect the new ceiling.
   `mailroom.py` must take the run date as a parameter. Only the command line
   (`main.py`) may call `date.today()`, and only when `--run-date` isn't given.
   This keeps the tests in `test_mailroom.py` able to check any date.
+- **Length means Python's `len()`.** The learner decided that every length
+  limit in `docs/email-rules.md` (e.g. Subject ≤ 50, Preview ≤ 90) is counted
+  the way `len()` counts, not as the characters a reader sees. So `👍🏽`
+  (thumbs-up + skin-tone patch) counts as 2. Tested by
+  `test_skin_tone_emoji_counts_as_two_characters`.
 - **The learner owns the test cases.** The learner decides the test cases
   and their expected answers. Never change an expected answer to make a
   test pass — change the code instead. If an expected answer looks wrong,

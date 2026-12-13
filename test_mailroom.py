@@ -170,6 +170,16 @@ def test_lowercase_subject_is_a_problem():
     assert check_subject(issue) == ["Subject must be the first line"]
 
 
+def test_skin_tone_emoji_counts_as_two_characters():
+    # The learner's decision: length is what Python's len() counts.
+    # 👍🏽 is a thumbs-up plus a skin-tone patch, so len() counts it as 2.
+    # A reader sees 50 characters here, but len() counts 51, so it's too long.
+    issue = "Subject: 👍🏽 Your TPL Life Travelers pass arrives Monday now!\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    problems = check_subject(issue)
+    assert len(problems) == 1
+    assert "51 characters" in problems[0]
+
+
 
 # ---- Checking a whole issue against docs/email-rules.md ----
 # check_issue() gives back a list of every problem; an empty list means the issue is fine.
