@@ -86,6 +86,17 @@ reflect the new ceiling.
   traceback exactly as printed, before changing any code or data.
 - Keep code simple and readable over clever. No premature abstractions,
   no classes, no error handling beyond what's been taught.
+- **One module per job.** `mailroom.py` grew into four jobs, so it's split
+  into one module per job under `src/mailroom/`: subscribers and dates,
+  the issue, the checks, and the commands (see Project structure below).
+  A new job gets its own module rather than being folded into an existing
+  one.
+- **Only the commands module prints.** `commands.py` is the one place that
+  calls `print()` (or writes to a file, once writing is taught). Every
+  other module is pure logic: it takes values in and returns values out,
+  and never talks to the screen or the filesystem directly — except
+  `read_subscribers`, which lives in `commands.py` because it's the only
+  module that ever calls it.
 
 ## Tooling
 
@@ -103,28 +114,35 @@ reflect the new ceiling.
   as a new test function, not as an extra `assert` in an existing one.
 - **Python version:** 3.14 (latest stable at project creation), pinned in
   `.python-version` and `pyproject.toml` (`requires-python = ">=3.14"`).
-- **Entry point:** `main.py`, with a `main()` function guarded by
-  `if __name__ == "__main__":`.
+- **Entry point:** installed as a console script named `mailroom` (see
+  `[project.scripts]` in `pyproject.toml`, pointing at `mailroom.commands:main`).
+  Run it with `uv run mailroom ...`. `commands.py` still has a
+  `main()` function guarded by `if __name__ == "__main__":`.
 
 ## Project structure
 
 The project root **is** this `mailroom` folder (not a nested subfolder) —
-`.git` and the uv project both live here directly:
+`.git` and the uv project both live here directly. The package itself lives
+under `src/mailroom/`, one module per job:
 
 ```
 mailroom/                (a.k.a. mailroom-live project root)
-├── main.py            # entry point; imports from mailroom.py. Commands:
-│                      #   uv run main.py subscribers [--since-days N] [--run-date YYYY-MM-DD]
-│                      #   uv run main.py next-send [--run-date YYYY-MM-DD]
-│                      #   uv run main.py check <issue file>   (prints problems + exit 1, or OK + exit 0)
-├── mailroom.py         # the logic: subscriber counting, joined_on dates, next-send date,
-│                      #   and issue checks (check_subject … check_footer, check_issue)
+├── src/
+│   └── mailroom/
+│       ├── __init__.py
+│       ├── subscribers_and_dates.py  # subscriber counting, joined_on dates, next-send date
+│       ├── checks.py                 # the individual rule checks: check_subject … check_footer
+│       ├── issue.py                  # check_issue: runs every check in checks.py on one issue
+│       └── commands.py               # reads files, parses CLI words, prints, and main(). Commands:
+│                                     #   uv run mailroom subscribers [--since-days N] [--run-date YYYY-MM-DD]
+│                                     #   uv run mailroom next-send [--run-date YYYY-MM-DD]
+│                                     #   uv run mailroom check <issue file>   (prints problems + exit 1, or OK + exit 0)
 ├── test_mailroom.py    # pytest tests, one per behavior (run: uv run pytest)
 ├── data/               # subscribers.csv (and leads.csv)
 ├── docs/
 │   └── email-rules.md  # the rules every newsletter issue must follow
 ├── issues/             # newsletter issues, e.g. issue-01.md
-├── pyproject.toml      # project metadata + dependencies (managed by uv)
+├── pyproject.toml      # project metadata + dependencies, and the mailroom script entry point (managed by uv)
 ├── uv.lock             # exact locked dependency versions (do not hand-edit)
 ├── .python-version     # pins the Python version for uv
 ├── .gitignore

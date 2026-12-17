@@ -1,10 +1,23 @@
 import sys
 from datetime import date, timedelta
 
-from mailroom import read_subscribers, count_emails, count_group, count_joined_since, next_send_date, find_bad_dates, check_issue
+from mailroom.subscribers_and_dates import (
+    count_emails,
+    count_group,
+    count_joined_since,
+    next_send_date,
+    find_bad_dates,
+)
+from mailroom.issue import check_issue
 
 DATA_FILE = "data/subscribers.csv"
 GROUPS = ["frequent-travellers", "students-abroad", "pilgrims-abroad"]
+
+
+def read_subscribers(path):
+    with open(path) as f:
+        content = f.read()
+    return content
 
 
 def get_option(words, name):
@@ -48,9 +61,9 @@ def show_next_send(words):
 
 
 def run_check(words):
-    # uv run main.py check issues/issue-01.md
+    # uv run mailroom check issues/issue-01.md
     if len(words) < 2:
-        print("Usage: uv run main.py check <issue file>")
+        print("Usage: uv run mailroom check <issue file>")
         sys.exit(1)
 
     issue = read_subscribers(words[1])  # reads any text file, not just subscribers
