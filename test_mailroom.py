@@ -3,6 +3,7 @@ from datetime import date
 
 from mailroom.commands import read_subscribers
 from mailroom.subscribers_and_dates import (
+    parse_subscribers,
     count_emails,
     count_group,
     count_joined_since,
@@ -11,7 +12,7 @@ from mailroom.subscribers_and_dates import (
     find_bad_dates,
 )
 from mailroom.checks import check_subject
-from mailroom.issue import check_issue
+from mailroom.issue import Issue, check_issue
 
 DATA_FILE = "data/subscribers.csv"
 
@@ -25,17 +26,20 @@ def test_reading_the_file_gives_text():
 
 def test_file_has_24_subscribers():
     content = read_subscribers(DATA_FILE)
-    assert count_emails(content) == 24
+    subscribers = parse_subscribers(content)
+    assert count_emails(subscribers) == 24
 
 
 def test_frequent_travellers_group_has_8_people():
     content = read_subscribers(DATA_FILE)
-    assert count_group(content, "frequent-travellers") == 8
+    subscribers = parse_subscribers(content)
+    assert count_group(subscribers, "frequent-travellers") == 8
 
 
 def test_real_file_has_no_bad_dates():
     content = read_subscribers(DATA_FILE)
-    assert find_bad_dates(content) == []
+    subscribers = parse_subscribers(content)
+    assert find_bad_dates(subscribers) == []
 
 
 # ---- Date checks: the run date is passed in, never read from the clock ----
@@ -44,13 +48,23 @@ def test_30_days_before_nov_20_counts_7_people():
     # 7 people joined from 2026-10-21 up to 2026-11-20.
     # That includes Amara Diallo, who joined exactly 30 days before.
     content = read_subscribers(DATA_FILE)
-    assert count_joined_since(content, date(2026, 11, 20), 30) == 7
+    subscribers = parse_subscribers(content)
+    assert count_joined_since(subscribers, date(2026, 11, 20), 30) == 7
 
 
 def test_29_day_window_leaves_out_someone_who_joined_30_days_ago():
     # Same run date, one day shorter: Amara Diallo drops out.
     content = read_subscribers(DATA_FILE)
-    assert count_joined_since(content, date(2026, 11, 20), 29) == 6
+    subscribers = parse_subscribers(content)
+    assert count_joined_since(subscribers, date(2026, 11, 20), 29) == 6
+
+
+def test_30_days_before_nov_20_as_text_counts_7_people():
+    # Same as test_30_days_before_nov_20_counts_7_people, but run_date is
+    # passed as the TEXT "2026-11-20" instead of a date object.
+    content = read_subscribers(DATA_FILE)
+    subscribers = parse_subscribers(content)
+    assert count_joined_since(subscribers, "2026-11-20", 30) == 7
 
 
 def test_next_send_after_nov_20_is_first_monday_of_december():
@@ -113,60 +127,62 @@ Mei,Lin,mei@example.com,pilgrims-abroad,2/30/2026,waitlist form
 
 def test_counting_skips_rows_with_bad_dates():
     # Amara and Kwame are in the window; Ravi is too old; Jonas and Mei are skipped.
-    assert count_joined_since(SAMPLE, date(2026, 11, 20), 30) == 2
+    subscribers = parse_subscribers(SAMPLE)
+    assert count_joined_since(subscribers, date(2026, 11, 20), 30) == 2
 
 
 def test_bad_dates_are_listed_with_the_person_name():
-    assert find_bad_dates(SAMPLE) == ["Jonas Berg: 2026-02-30", "Mei Lin: 2/30/2026"]
+    subscribers = parse_subscribers(SAMPLE)
+    assert find_bad_dates(subscribers) == ["Jonas Berg: 2026-02-30", "Mei Lin: 2/30/2026"]
 
 
 # ---- Checking the Subject line of an issue (rule 1 in docs/email-rules.md) ----
 # check_subject() gives back a list of problems; an empty list means the subject is fine.
 
 def test_short_subject_has_no_problems():
-    issue = "Subject: The TPL Life Travelers club opens Monday\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    issue = Issue("Subject: The TPL Life Travelers club opens Monday\nPreview: Frequent travelers, your first TPL Life ticket is on us.")
     assert check_subject(issue) == []
 
 
 def test_subject_of_exactly_50_characters_has_no_problems():
-    issue = "Subject: Your TPL Life Travelers pass arrives on Monday now\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    issue = Issue("Subject: Your TPL Life Travelers pass arrives on Monday now\nPreview: Frequent travelers, your first TPL Life ticket is on us.")
     assert check_subject(issue) == []
 
 
 def test_subject_of_51_characters_is_too_long():
-    issue = "Subject: Your TPL Life Travelers pass arrives on Monday now.\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    issue = Issue("Subject: Your TPL Life Travelers pass arrives on Monday now.\nPreview: Frequent travelers, your first TPL Life ticket is on us.")
     problems = check_subject(issue)
     assert len(problems) == 1
     assert "too long" in problems[0]
 
 
 def test_empty_subject_is_a_problem():
-    issue = "Subject: \nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    issue = Issue("Subject: \nPreview: Frequent travelers, your first TPL Life ticket is on us.")
     problems = check_subject(issue)
     assert len(problems) == 1
     assert "empty" in problems[0]
 
 
 def test_subject_of_only_spaces_is_empty():
-    issue = "Subject:      \nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    issue = Issue("Subject:      \nPreview: Frequent travelers, your first TPL Life ticket is on us.")
     problems = check_subject(issue)
     assert len(problems) == 1
     assert "empty" in problems[0]
 
 
 def test_no_subject_line_is_a_problem():
-    issue = "Preview: Frequent travelers, your first TPL Life ticket is on us.\n\nHi {{first_name}},"
+    issue = Issue("Preview: Frequent travelers, your first TPL Life ticket is on us.\n\nHi {{first_name}},")
     assert check_subject(issue) == ["Subject must be the first line"]
 
 
 def test_subject_not_on_the_first_line_is_a_problem():
-    issue = "Hi {{first_name}},\n\nSubject: The TPL Life Travelers club opens Monday\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    issue = Issue("Hi {{first_name}},\n\nSubject: The TPL Life Travelers club opens Monday\nPreview: Frequent travelers, your first TPL Life ticket is on us.")
     assert check_subject(issue) == ["Subject must be the first line"]
 
 
 def test_lowercase_subject_is_a_problem():
     # The learner's decision: it must be written exactly "Subject:" with a capital S.
-    issue = "subject: The TPL Life Travelers club opens Monday\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    issue = Issue("subject: The TPL Life Travelers club opens Monday\nPreview: Frequent travelers, your first TPL Life ticket is on us.")
     assert check_subject(issue) == ["Subject must be the first line"]
 
 
@@ -174,11 +190,26 @@ def test_skin_tone_emoji_counts_as_two_characters():
     # The learner's decision: length is what Python's len() counts.
     # 👍🏽 is a thumbs-up plus a skin-tone patch, so len() counts it as 2.
     # A reader sees 50 characters here, but len() counts 51, so it's too long.
-    issue = "Subject: 👍🏽 Your TPL Life Travelers pass arrives Monday now!\nPreview: Frequent travelers, your first TPL Life ticket is on us."
+    issue = Issue("Subject: 👍🏽 Your TPL Life Travelers pass arrives Monday now!\nPreview: Frequent travelers, your first TPL Life ticket is on us.")
     problems = check_subject(issue)
     assert len(problems) == 1
     assert "51 characters" in problems[0]
 
+
+# ---- The Issue object itself: subject, preview, body, links, personalize ----
+
+def test_issue_01_has_one_link():
+    text = read_subscribers("issues/issue-01.md")
+    issue = Issue(text)
+    assert issue.links == ["https://tpllife.example/travelers-club"]
+
+
+def test_personalize_fills_in_first_name_and_keeps_unsubscribe_url():
+    text = read_subscribers("issues/issue-01.md")
+    issue = Issue(text)
+    personalized = issue.personalize("Ayesha")
+    assert "Hi Ayesha," in personalized
+    assert "{{unsubscribe_url}}" in personalized
 
 
 # ---- Checking a whole issue against docs/email-rules.md ----
@@ -186,12 +217,13 @@ def test_skin_tone_emoji_counts_as_two_characters():
 # Each made-up issue below is the same short issue with ONE thing changed (two for the last).
 
 def test_real_issue_01_has_no_problems():
-    issue = read_subscribers("issues/issue-01.md")
+    text = read_subscribers("issues/issue-01.md")
+    issue = Issue(text)
     assert check_issue(issue) == []
 
 
 def test_preview_of_91_characters_is_one_problem():
-    issue = """Subject: The TPL Life Travelers club opens Monday
+    issue = Issue("""Subject: The TPL Life Travelers club opens Monday
 Preview: Frequent travelers, your first TPL Life ticket is on us. Hand-picked by our travel experts.
 
 Hi {{first_name}},
@@ -202,14 +234,14 @@ Travel well,
 The TPL Life Travelers team
 
 You're getting this because you joined the Globewell Travelers waitlist.
-TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}""")
     problems = check_issue(issue)
     assert len(problems) == 1
     assert "Preview" in problems[0]
 
 
 def test_no_first_name_greeting_is_one_problem():
-    issue = """Subject: The TPL Life Travelers club opens Monday
+    issue = Issue("""Subject: The TPL Life Travelers club opens Monday
 Preview: Frequent travelers, your first TPL Life ticket is on us.
 
 Hi there,
@@ -220,14 +252,14 @@ Travel well,
 The TPL Life Travelers team
 
 You're getting this because you joined the Globewell Travelers waitlist.
-TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}""")
     problems = check_issue(issue)
     assert len(problems) == 1
     assert "first_name" in problems[0]
 
 
 def test_two_links_is_one_problem_even_if_one_is_http():
-    issue = """Subject: The TPL Life Travelers club opens Monday
+    issue = Issue("""Subject: The TPL Life Travelers club opens Monday
 Preview: Frequent travelers, your first TPL Life ticket is on us.
 
 Hi {{first_name}},
@@ -239,7 +271,7 @@ Travel well,
 The TPL Life Travelers team
 
 You're getting this because you joined the Globewell Travelers waitlist.
-TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}""")
     problems = check_issue(issue)
     assert len(problems) == 1
     assert "link" in problems[0]
@@ -247,7 +279,7 @@ TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
 
 def test_only_link_starting_http_is_one_problem():
     # The learner's decision: the one main link must start https://
-    issue = """Subject: The TPL Life Travelers club opens Monday
+    issue = Issue("""Subject: The TPL Life Travelers club opens Monday
 Preview: Frequent travelers, your first TPL Life ticket is on us.
 
 Hi {{first_name}},
@@ -258,14 +290,14 @@ Travel well,
 The TPL Life Travelers team
 
 You're getting this because you joined the Globewell Travelers waitlist.
-TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}""")
     problems = check_issue(issue)
     assert len(problems) == 1
     assert "https://" in problems[0]
 
 
 def test_no_footer_and_no_greeting_is_two_problems():
-    issue = """Subject: The TPL Life Travelers club opens Monday
+    issue = Issue("""Subject: The TPL Life Travelers club opens Monday
 Preview: Frequent travelers, your first TPL Life ticket is on us.
 
 Hello traveler,
@@ -273,7 +305,7 @@ Hello traveler,
 [Join The TPL Life Travelers Club](https://tpllife.example/travelers-club)
 
 Travel well,
-The TPL Life Travelers team"""
+The TPL Life Travelers team""")
     assert len(check_issue(issue)) == 2
 
 
@@ -283,7 +315,7 @@ The TPL Life Travelers team"""
 # issue-01 having no problems is already checked above.
 
 def test_link_straight_before_footer_is_one_problem():
-    issue = """Subject: The TPL Life Travelers club opens Monday
+    issue = Issue("""Subject: The TPL Life Travelers club opens Monday
 Preview: Frequent travelers, your first TPL Life ticket is on us.
 
 Hi {{first_name}},
@@ -291,14 +323,14 @@ Hi {{first_name}},
 [Join The TPL Life Travelers Club](https://tpllife.example/travelers-club)
 
 You're getting this because you joined the Globewell Travelers waitlist.
-TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}""")
     problems = check_issue(issue)
     assert len(problems) == 1
     assert "sign-off" in problems[0]
 
 
 def test_closing_line_without_a_comma_is_one_problem():
-    issue = """Subject: The TPL Life Travelers club opens Monday
+    issue = Issue("""Subject: The TPL Life Travelers club opens Monday
 Preview: Frequent travelers, your first TPL Life ticket is on us.
 
 Hi {{first_name}},
@@ -309,14 +341,14 @@ Travel well
 The TPL Life Travelers team
 
 You're getting this because you joined the Globewell Travelers waitlist.
-TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}""")
     problems = check_issue(issue)
     assert len(problems) == 1
     assert "sign-off" in problems[0]
 
 
 def test_closing_line_with_no_sender_line_is_one_problem():
-    issue = """Subject: The TPL Life Travelers club opens Monday
+    issue = Issue("""Subject: The TPL Life Travelers club opens Monday
 Preview: Frequent travelers, your first TPL Life ticket is on us.
 
 Hi {{first_name}},
@@ -326,7 +358,7 @@ Hi {{first_name}},
 Travel well,
 
 You're getting this because you joined the Globewell Travelers waitlist.
-TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}""")
     problems = check_issue(issue)
     assert len(problems) == 1
     assert "sign-off" in problems[0]
@@ -336,7 +368,7 @@ TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
 
 def test_curly_apostrophe_in_footer_names_the_exact_start():
     # "You’re" with a curly apostrophe, as Word or Google Docs might type it.
-    issue = """Subject: The TPL Life Travelers club opens Monday
+    issue = Issue("""Subject: The TPL Life Travelers club opens Monday
 Preview: Frequent travelers, your first TPL Life ticket is on us.
 
 Hi {{first_name}},
@@ -347,7 +379,7 @@ Travel well,
 The TPL Life Travelers team
 
 You’re getting this because you joined the Globewell Travelers waitlist.
-TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}"""
+TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}""")
     problems = check_issue(issue)
     assert len(problems) == 1
     assert "start exactly with" in problems[0]

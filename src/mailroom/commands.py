@@ -2,13 +2,14 @@ import sys
 from datetime import date, timedelta
 
 from mailroom.subscribers_and_dates import (
+    parse_subscribers,
     count_emails,
     count_group,
     count_joined_since,
     next_send_date,
     find_bad_dates,
 )
-from mailroom.issue import check_issue
+from mailroom.issue import Issue, check_issue
 
 DATA_FILE = "data/subscribers.csv"
 GROUPS = ["frequent-travellers", "students-abroad", "pilgrims-abroad"]
@@ -40,18 +41,19 @@ def get_run_date(words):
 
 def show_subscribers(words):
     content = read_subscribers(DATA_FILE)
-    print(f"Total subscribers: {count_emails(content)}")
+    subscribers = parse_subscribers(content)
+    print(f"Total subscribers: {count_emails(subscribers)}")
     for group in GROUPS:
-        print(f"  {group}: {count_group(content, group)}")
+        print(f"  {group}: {count_group(subscribers, group)}")
 
     since_days = get_option(words, "--since-days")
     if since_days:
         days = int(since_days)
         run_date = get_run_date(words)
-        joined = count_joined_since(content, run_date, days)
+        joined = count_joined_since(subscribers, run_date, days)
         start_date = run_date - timedelta(days=days)
         print(f"Joined in the last {days} days ({start_date} to {run_date}): {joined}")
-        for bad in find_bad_dates(content):
+        for bad in find_bad_dates(subscribers):
             print(f"  Skipped bad date for {bad}")
 
 
@@ -66,7 +68,8 @@ def run_check(words):
         print("Usage: uv run mailroom check <issue file>")
         sys.exit(1)
 
-    issue = read_subscribers(words[1])  # reads any text file, not just subscribers
+    text = read_subscribers(words[1])  # reads any text file, not just subscribers
+    issue = Issue(text)
     problems = check_issue(issue)
     if problems:
         for problem in problems:

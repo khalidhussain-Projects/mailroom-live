@@ -42,13 +42,17 @@ Allowed so far:
 - Tests with pytest: a test is a plain function whose name starts with
   `test_`, holding an `assert`. pytest finds and runs them; no fixtures,
   decorators, or other pytest features yet
+- Classes (started, ahead of the course's own pace — taught in plain terms
+  before use): defining a class, `self`, writing `__init__` by hand to parse
+  something, writing a method (e.g. `Issue.personalize`), and `@dataclass`
+  as a shortcut for a data-only class (`Subscriber`). No inheritance, no
+  other dataclass/class features yet.
 
 Explicitly **not yet covered — do not use until the learner has done the
 corresponding lesson**:
 - Writing files (13.8 covers reading; writing hasn't been taught yet)
 - try/except error handling (not yet covered — 13.10 is about *reading*
   errors/tracebacks, not handling them)
-- Classes / OOP (not covered anywhere in Chapter 13)
 - Third-party packages / imports beyond the Python standard library basics
   already implied by the lessons above
 
@@ -85,7 +89,14 @@ reflect the new ceiling.
 - **When something breaks, show the full error first.** Paste the complete
   traceback exactly as printed, before changing any code or data.
 - Keep code simple and readable over clever. No premature abstractions,
-  no classes, no error handling beyond what's been taught.
+  no error handling beyond what's been taught.
+- **Pass `Subscriber` and `Issue` objects around, never raw rows or raw
+  text.** A CSV row becomes a `Subscriber` (a `@dataclass`) and an issue
+  file's text becomes an `Issue` (subject, preview, body, links,
+  `personalize(first_name)`) as soon as it's read — see `commands.py`.
+  Every other function takes and returns these objects, not raw strings
+  or hand-split CSV columns, so the parsing logic exists in exactly one
+  place (`parse_subscribers` and `Issue.__init__`).
 - **One module per job.** `mailroom.py` grew into four jobs, so it's split
   into one module per job under `src/mailroom/`: subscribers and dates,
   the issue, the checks, and the commands (see Project structure below).
@@ -130,9 +141,12 @@ mailroom/                (a.k.a. mailroom-live project root)
 ├── src/
 │   └── mailroom/
 │       ├── __init__.py
-│       ├── subscribers_and_dates.py  # subscriber counting, joined_on dates, next-send date
-│       ├── checks.py                 # the individual rule checks: check_subject … check_footer
-│       ├── issue.py                  # check_issue: runs every check in checks.py on one issue
+│       ├── subscribers_and_dates.py  # Subscriber dataclass, parse_subscribers, subscriber
+│       │                             #   counting, joined_on dates, next-send date
+│       ├── checks.py                 # the individual rule checks: check_subject … check_footer,
+│       │                             #   each taking an Issue object
+│       ├── issue.py                  # the Issue class (subject, preview, body, links,
+│       │                             #   personalize), and check_issue: runs every check on one
 │       └── commands.py               # reads files, parses CLI words, prints, and main(). Commands:
 │                                     #   uv run mailroom subscribers [--since-days N] [--run-date YYYY-MM-DD]
 │                                     #   uv run mailroom next-send [--run-date YYYY-MM-DD]

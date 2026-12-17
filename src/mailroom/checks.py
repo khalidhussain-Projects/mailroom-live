@@ -1,58 +1,49 @@
-def check_subject(issue_text):
+def check_subject(issue):
     # Rule 1 in docs/email-rules.md: the file must START with a Subject line,
     # and the subject text (after "Subject:") must be 50 characters or fewer.
     # Returns a list of problems; an empty list means the subject is fine.
-    lines = issue_text.split("\n")
-    first_line = lines[0]
-
-    if first_line[:8] != "Subject:":
+    if issue.subject is None:
         return ["Subject must be the first line"]
-
-    subject = first_line[8:].strip()  # the words after "Subject:", no outer spaces
-    if subject == "":
+    if issue.subject == "":
         return ["Subject is empty"]
-    if len(subject) > 50:
-        return [f"Subject is too long: {len(subject)} characters (max 50)"]
+    if len(issue.subject) > 50:
+        return [f"Subject is too long: {len(issue.subject)} characters (max 50)"]
     return []
 
 
-def check_preview(issue_text):
+def check_preview(issue):
     # Rule 2: the SECOND line must be "Preview: ..." of 90 characters or fewer.
-    lines = issue_text.split("\n")
-    if len(lines) < 2 or lines[1][:8] != "Preview:":
+    if issue.preview is None:
         return ["Preview must be the second line"]
-
-    preview = lines[1][8:].strip()  # the words after "Preview:", no outer spaces
-    if preview == "":
+    if issue.preview == "":
         return ["Preview is empty"]
-    if len(preview) > 90:
-        return [f"Preview is too long: {len(preview)} characters (max 90)"]
+    if len(issue.preview) > 90:
+        return [f"Preview is too long: {len(issue.preview)} characters (max 90)"]
     return []
 
 
-def check_greeting(issue_text):
+def check_greeting(issue):
     # Rule 3: greet the reader with {{first_name}}.
-    if "{{first_name}}" in issue_text:
+    if "{{first_name}}" in issue.body:
         return []
     return ["Greeting must use {{first_name}}"]
 
 
-def check_link(issue_text):
+def check_link(issue):
     # Rule 4: exactly one main link, written as [Button text](https://...).
     # A link written with http:// still counts as a link, but isn't allowed.
-    # .count() tells how many times a piece of text appears.
-    links = issue_text.count("](http")
-    if links != 1:
-        return [f"Must have exactly one link, found {links}"]
-    if "](https://" not in issue_text:
+    links = issue.links
+    if len(links) != 1:
+        return [f"Must have exactly one link, found {len(links)}"]
+    if links[0][:8] != "https://":
         return ["The link must start with https://"]
     return []
 
 
-def check_footer(issue_text):
+def check_footer(issue):
     # Rule 5 (footer part only; the sign-off isn't checked yet):
     # the LAST two lines must be the footer.
-    lines = issue_text.strip().split("\n")
+    lines = issue.body.strip().split("\n")
     if len(lines) < 2:
         return ["Footer is missing from the last two lines"]
 
@@ -71,14 +62,14 @@ def check_footer(issue_text):
     return ["Footer is missing from the last two lines"]
 
 
-def check_signoff(issue_text):
+def check_signoff(issue):
     # Rule 5 (sign-off part), the learner's option B: the two text lines just
     # above the footer (blank lines skipped) must be a closing line ending in
     # a comma, then a sender line. Neither of them may be the link.
-    if check_footer(issue_text) != []:
+    if check_footer(issue) != []:
         return []  # no footer to look above; check_footer already reports that
 
-    lines = issue_text.strip().split("\n")
+    lines = issue.body.strip().split("\n")
     above_footer = lines[:len(lines) - 2]
 
     # Keep only the lines that have some text on them.

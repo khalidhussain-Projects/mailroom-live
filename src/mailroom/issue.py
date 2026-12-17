@@ -8,14 +8,56 @@ from mailroom.checks import (
 )
 
 
-def check_issue(issue_text):
+def find_links(text):
+    # Pull out every "[button text](https://...)" or "(http://...)" URL.
+    links = []
+    position = 0
+    while True:
+        start = text.find("](http", position)
+        if start == -1:
+            break
+        start = start + 2  # move past "]("
+        end = text.find(")", start)
+        if end == -1:
+            break  # no closing ")" -- the link is malformed, stop looking
+        links.append(text[start:end])
+        position = end
+    return links
+
+
+class Issue:
+    def __init__(self, text):
+        self.text = text
+        lines = text.split("\n")
+
+        # None means "the line isn't shaped right at all" -- different from
+        # "" which means "the line is shaped right, but empty".
+        if lines[0][:8] == "Subject:":
+            self.subject = lines[0][8:].strip()
+        else:
+            self.subject = None
+
+        if len(lines) >= 2 and lines[1][:8] == "Preview:":
+            self.preview = lines[1][8:].strip()
+        else:
+            self.preview = None
+
+        self.body = "\n".join(lines[2:])
+        self.links = find_links(self.body)
+
+    def personalize(self, first_name):
+        # Fill in the reader's name; {{unsubscribe_url}} is left for later.
+        return self.text.replace("{{first_name}}", first_name)
+
+
+def check_issue(issue):
     # Every rule in docs/email-rules.md, one after another.
     # Adding lists with + joins them into one longer list.
     return (
-        check_subject(issue_text)
-        + check_preview(issue_text)
-        + check_greeting(issue_text)
-        + check_link(issue_text)
-        + check_signoff(issue_text)
-        + check_footer(issue_text)
+        check_subject(issue)
+        + check_preview(issue)
+        + check_greeting(issue)
+        + check_link(issue)
+        + check_signoff(issue)
+        + check_footer(issue)
     )

@@ -1,19 +1,52 @@
+from dataclasses import dataclass
 from datetime import date, timedelta
 
 
-def count_emails(content):
+@dataclass
+class Subscriber:
+    first_name: str
+    last_name: str
+    email: str
+    group: str
+    joined_on: str  # kept as text -- some rows have a joined_on that can't be parsed
+    consent: str
+
+
+def parse_subscribers(content):
+    # Turn the raw CSV text into a list of Subscriber objects, one per row.
     lines = content.strip().split("\n")
-    data_lines = lines[1:]  # drop the header row
-    return len(data_lines)
-
-
-def count_group(content, group_name):
-    lines = content.strip().split("\n")
+    header = lines[0].split(",")
     data_lines = lines[1:]  # drop the header row
 
-    count = 0
+    first_column = header.index("first_name")
+    last_column = header.index("last_name")
+    email_column = header.index("email")
+    group_column = header.index("group")
+    joined_column = header.index("joined_on")
+    consent_column = header.index("consent")
+
+    subscribers = []
     for line in data_lines:
-        if group_name in line:
+        columns = line.split(",")
+        subscribers.append(Subscriber(
+            first_name=columns[first_column],
+            last_name=columns[last_column],
+            email=columns[email_column],
+            group=columns[group_column],
+            joined_on=columns[joined_column],
+            consent=columns[consent_column],
+        ))
+    return subscribers
+
+
+def count_emails(subscribers):
+    return len(subscribers)
+
+
+def count_group(subscribers, group_name):
+    count = 0
+    for subscriber in subscribers:
+        if subscriber.group == group_name:
             count = count + 1
     return count
 
@@ -55,22 +88,13 @@ def is_valid_joined_on(text):
     return True
 
 
-def find_bad_dates(content):
+def find_bad_dates(subscribers):
     # Return a list like ["Jonas Berg: 2026-02-30"] for every row whose
     # joined_on can't be read. Returns [] when every date is fine.
-    lines = content.strip().split("\n")
-    header = lines[0].split(",")
-    first_column = header.index("first_name")
-    last_column = header.index("last_name")
-    joined_column = header.index("joined_on")
-    data_lines = lines[1:]  # drop the header row
-
     bad = []
-    for line in data_lines:
-        columns = line.split(",")
-        text = columns[joined_column]
-        if is_valid_joined_on(text) == False:
-            bad.append(f"{columns[first_column]} {columns[last_column]}: {text}")
+    for subscriber in subscribers:
+        if is_valid_joined_on(subscriber.joined_on) == False:
+            bad.append(f"{subscriber.first_name} {subscriber.last_name}: {subscriber.joined_on}")
     return bad
 
 
@@ -83,22 +107,15 @@ def parse_joined_on(text):
     return date(year, month, day)
 
 
-def count_joined_since(content, run_date, days):
+def count_joined_since(subscribers, run_date, days):
     # Count people who joined in the `days` days up to and including run_date.
     # run_date is passed in -- this function never reads today's date.
-    lines = content.strip().split("\n")
-    header = lines[0].split(",")
-    joined_column = header.index("joined_on")
-    data_lines = lines[1:]  # drop the header row
-
     start_date = run_date - timedelta(days=days)
     count = 0
-    for line in data_lines:
-        columns = line.split(",")
-        text = columns[joined_column]
-        if is_valid_joined_on(text) == False:
+    for subscriber in subscribers:
+        if is_valid_joined_on(subscriber.joined_on) == False:
             continue  # skip bad rows; find_bad_dates() reports them
-        joined = parse_joined_on(text)
+        joined = parse_joined_on(subscriber.joined_on)
         if joined >= start_date and joined <= run_date:
             count = count + 1
     return count
