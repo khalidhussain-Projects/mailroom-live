@@ -1,7 +1,7 @@
 
 from datetime import date
 
-from mailroom.commands import read_subscribers
+from mailroom.commands import read_subscribers, get_run_date
 from mailroom.subscribers_and_dates import (
     parse_subscribers,
     count_emails,
@@ -60,11 +60,15 @@ def test_29_day_window_leaves_out_someone_who_joined_30_days_ago():
 
 
 def test_30_days_before_nov_20_as_text_counts_7_people():
-    # Same as test_30_days_before_nov_20_counts_7_people, but run_date is
-    # passed as the TEXT "2026-11-20" instead of a date object.
+    # Same as test_30_days_before_nov_20_counts_7_people, but the run date
+    # starts as the TEXT "2026-11-20", as typed on the command line.
+    # get_run_date (commands.py) turns it into a real date, the same path as:
+    #   uv run mailroom subscribers --since-days 30 --run-date 2026-11-20
+    # The counter itself only takes real dates (the learner's decision).
     content = read_subscribers(DATA_FILE)
     subscribers = parse_subscribers(content)
-    assert count_joined_since(subscribers, "2026-11-20", 30) == 7
+    run_date = get_run_date(["subscribers", "--run-date", "2026-11-20"])
+    assert count_joined_since(subscribers, run_date, 30) == 7
 
 
 def test_next_send_after_nov_20_is_first_monday_of_december():
