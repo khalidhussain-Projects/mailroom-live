@@ -77,6 +77,13 @@ reflect the new ceiling.
   `mailroom.py` must take the run date as a parameter. Only the command line
   (`main.py`) may call `date.today()`, and only when `--run-date` isn't given.
   This keeps the tests in `test_mailroom.py` able to check any date.
+- **Real dates only in the logic.** The learner decided that logic functions
+  (e.g. `count_joined_since`, `next_send_date`) take a real `date`, never
+  text like `"2026-11-20"` — accepting text there could hide a bug. Text
+  becomes a date in one place only: `get_run_date` in `commands.py`. Passing
+  text straight to a logic function is allowed to crash. Tested by
+  `test_30_days_before_nov_20_as_text_counts_7_people`, which sends the text
+  through `get_run_date` first.
 - **Length means Python's `len()`.** The learner decided that every length
   limit in `docs/email-rules.md` (e.g. Subject ≤ 50, Preview ≤ 90) is counted
   the way `len()` counts, not as the characters a reader sees. So `👍🏽`
