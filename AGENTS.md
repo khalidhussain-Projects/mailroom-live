@@ -73,9 +73,11 @@ reflect the new ceiling.
   5. **Make** — have the learner build something new using the concept.
 - Do **not** connect to or use the AgentFactory MCP connector for this
   project — the learner has explicitly opted out of it for this work.
-- **Dates rule: never read today's date inside the logic.** Functions in
-  `mailroom.py` must take the run date as a parameter. Only the command line
-  (`main.py`) may call `date.today()`, and only when `--run-date` isn't given.
+- **Dates rule: never read today's date inside the logic.** Logic functions
+  (everything in `src/mailroom/` except `commands.py`) must take the run date
+  as a parameter. Only the command line
+  (`get_run_date` in `commands.py`) may call `date.today()`, and only when
+  `--run-date` isn't given.
   This keeps the tests in `test_mailroom.py` able to check any date.
 - **Real dates only in the logic.** The learner decided that logic functions
   (e.g. `count_joined_since`, `next_send_date`) take a real `date`, never
@@ -120,7 +122,7 @@ reflect the new ceiling.
 
 - **Package/project manager:** [uv](https://docs.astral.sh/uv/). Do not use
   bare `pip` or `venv` directly — use `uv` commands instead:
-  - `uv run main.py` — run the program (creates/uses `.venv` automatically)
+  - `uv run mailroom` — run the program (creates/uses `.venv` automatically)
   - `uv add <package>` — add a dependency
   - `uv sync` — install dependencies from the lock file
   - `uv run pytest` — run the tests (pytest is a dev dependency)
