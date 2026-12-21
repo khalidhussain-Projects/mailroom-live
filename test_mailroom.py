@@ -13,8 +13,10 @@ from mailroom.subscribers_and_dates import (
 )
 from mailroom.checks import check_subject
 from mailroom.issue import Issue, check_issue
+from mailroom.signups import import_signups
 
 DATA_FILE = "data/subscribers.csv"
+SIGNUPS_FILE = "data/new-signups.csv"
 
 
 # ---- Reading and counting the real subscriber file ----
@@ -387,3 +389,76 @@ TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}""")
     problems = check_issue(issue)
     assert len(problems) == 1
     assert "start exactly with" in problems[0]
+
+
+# ---- Importing new signups: every row goes through the Subscriber model ----
+# The learner's predictions for data/new-signups.csv:
+#   accepted: Maria, Sara, Ines
+#   rejected: Omar, Lena, Kofi, Hana, and Tom (the learner decided a
+#   joining date in the future is rejected)
+
+def signup_result_for(first_name):
+    # Import the real signups file and return the result for one person.
+    # The run date is passed in -- the import never reads today's date.
+    content = read_subscribers(SIGNUPS_FILE)
+    for result in import_signups(content, date(2026, 12, 21)):
+        if result.first_name == first_name:
+            return result
+
+
+def test_maria_with_every_field_filled_in_is_accepted():
+    assert signup_result_for("Maria").accepted == True
+
+
+def test_sara_with_a_gmail_address_is_accepted():
+    assert signup_result_for("Sara").accepted == True
+
+
+def test_tom_who_joins_in_january_2027_is_rejected():
+    # The run date is 2026-12-21, so 2027-01-15 is in the future.
+    assert signup_result_for("Tom").accepted == False
+
+
+def test_ines_with_every_field_filled_in_is_accepted():
+    assert signup_result_for("Ines").accepted == True
+
+
+def test_omar_with_no_email_is_rejected():
+    assert signup_result_for("Omar").accepted == False
+
+
+def test_lena_with_empty_consent_is_rejected():
+    assert signup_result_for("Lena").accepted == False
+
+
+def test_kofi_with_group_frequent_travellers_in_capitals_is_rejected():
+    assert signup_result_for("Kofi").accepted == False
+
+
+def test_hana_with_date_written_day_month_year_is_rejected():
+    assert signup_result_for("Hana").accepted == False
+
+
+# ---- What counts as an email address (the learner's rule: an @ and a dot) ----
+
+def email_is_accepted(email):
+    # Import one made-up row where everything but the email is fine.
+    content = "first_name,last_name,email,group,joined_on,consent\n"
+    content = content + "Ayla,Demir," + email + ",students-abroad,2026-11-10,waitlist form\n"
+    return import_signups(content, date(2026, 12, 21))[0].accepted
+
+
+def test_normal_email_is_accepted():
+    assert email_is_accepted("maria.lopez@example.com") == True
+
+
+def test_email_with_no_dot_after_the_at_is_rejected():
+    assert email_is_accepted("maria.lopez@example") == False
+
+
+def test_email_with_no_at_is_rejected():
+    assert email_is_accepted("maria.lopez.example.com") == False
+
+
+def test_email_with_a_space_at_the_start_is_rejected():
+    assert email_is_accepted(" maria.lopez@example.com") == False

@@ -117,6 +117,20 @@ reflect the new ceiling.
   and never talks to the screen or the filesystem directly — except
   `read_subscribers`, which lives in `commands.py` because it's the only
   module that ever calls it.
+- **Data from outside goes through the model before any code uses it.**
+  Anything that comes from outside the program (a CSV file, a signup
+  export, typed-in text) is turned into a model object first — e.g. a
+  signup row becomes a `Subscriber` — and only then does any other code
+  look at it. A row the model rejects is reported, never used.
+- **What the Subscriber model accepts (learner's decisions).** An email
+  is accepted only in the normal shape: an `@` and a dot after it, with no
+  spaces (`maria.lopez@example.com` yes; `maria.lopez@example`,
+  `maria.lopez.example.com`, ` maria.lopez@example.com` no). The group must
+  be one of the three exactly as written (`Frequent Travellers` is
+  rejected). The joining date must be a real date and **not in the
+  future** — measured from the run date that's passed in, never today's
+  date. Consent must not be empty. Tested by the signup and email tests
+  at the end of `test_mailroom.py`.
 
 ## Tooling
 
