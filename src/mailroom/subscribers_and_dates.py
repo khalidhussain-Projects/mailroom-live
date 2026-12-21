@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from datetime import date, timedelta
 
+GROUPS = ["frequent-travellers", "students-abroad", "pilgrims-abroad"]
+
 
 @dataclass
 class Subscriber:

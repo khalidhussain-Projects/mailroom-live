@@ -8,11 +8,12 @@ from mailroom.subscribers_and_dates import (
     count_joined_since,
     next_send_date,
     find_bad_dates,
+    GROUPS,
 )
 from mailroom.issue import Issue, check_issue
+from mailroom.signups import import_signups
 
 DATA_FILE = "data/subscribers.csv"
-GROUPS = ["frequent-travellers", "students-abroad", "pilgrims-abroad"]
 
 
 def read_subscribers(path):
@@ -79,6 +80,22 @@ def run_check(words):
     sys.exit(0)  # exit code 0: all good
 
 
+def run_import(words):
+    # uv run mailroom import data/new-signups.csv
+    if len(words) < 2:
+        print("Usage: uv run mailroom import <signups file>")
+        sys.exit(1)
+
+    content = read_subscribers(words[1])
+    run_date = get_run_date(words)
+    results = import_signups(content, run_date)
+    for result in results:
+        if result.accepted:
+            print(f"{result.first_name} {result.last_name}: accepted")
+        else:
+            print(f"{result.first_name} {result.last_name}: rejected ({result.reason})")
+
+
 def main():
     words = sys.argv[1:]  # everything typed after the program name
     if len(words) > 0 and words[0] == "subscribers":
@@ -87,6 +104,8 @@ def main():
         show_next_send(words)
     elif len(words) > 0 and words[0] == "check":
         run_check(words)
+    elif len(words) > 0 and words[0] == "import":
+        run_import(words)
     else:
         print("Hello from mailroom-live!")
 

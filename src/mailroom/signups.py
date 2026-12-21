@@ -1,0 +1,94 @@
+from dataclasses import dataclass
+from datetime import date
+
+from pydantic import BaseModel, ValidationError, field_validator
+
+from mailroom.subscribers_and_dates import GROUPS
+
+
+class Signup(BaseModel):
+    # A signup row that has passed every check below -- the shape every
+    # accepted row must have. Pydantic checks these the moment one is built.
+    first_name: str
+    last_name: str
+    email: str
+    group: str
+    joined_on: date  # Pydantic itself rejects text that isn't a real date
+    consent: str
+
+    @field_validator("email")
+    @classmethod
+    def email_must_look_real(cls, value):
+        if " " in value:
+            raise ValueError("email must not contain a space")
+        if "@" not in value:
+            raise ValueError("email must contain @")
+        domain = value.split("@")[1]
+        if "." not in domain:
+            raise ValueError("email must have a dot after the @")
+        return value
+
+    @field_validator("group")
+    @classmethod
+    def group_must_be_one_of_ours(cls, value):
+        if value not in GROUPS:
+            raise ValueError(f"group must be one of {GROUPS}, not {value!r}")
+        return value
+
+    @field_validator("consent")
+    @classmethod
+    def consent_must_not_be_empty(cls, value):
+        if value == "":
+            raise ValueError("consent must not be empty")
+        return value
+
+
+@dataclass
+class SignupResult:
+    first_name: str
+    last_name: str
+    accepted: bool
+    reason: str  # "" when accepted
+
+
+def import_signups(content, run_date):
+    # Turn the raw CSV text into a list of SignupResult objects, one per row.
+    # Every row goes through the Signup model first; a row it rejects is
+    # reported, never used.
+    lines = content.strip().split("\n")
+    header = lines[0].split(",")
+    data_lines = lines[1:]  # drop the header row
+
+    first_column = header.index("first_name")
+    last_column = header.index("last_name")
+    email_column = header.index("email")
+    group_column = header.index("group")
+    joined_column = header.index("joined_on")
+    consent_column = header.index("consent")
+
+    results = []
+    for line in data_lines:
+        columns = line.split(",")
+        first_name = columns[first_column]
+        last_name = columns[last_column]
+
+        try:
+            signup = Signup(
+                first_name=first_name,
+                last_name=last_name,
+                email=columns[email_column],
+                group=columns[group_column],
+                joined_on=columns[joined_column],
+                consent=columns[consent_column],
+            )
+        except ValidationError as error:
+            reason = error.errors()[0]["msg"]
+            results.append(SignupResult(first_name, last_name, False, reason))
+            continue
+
+        if signup.joined_on > run_date:
+            results.append(SignupResult(first_name, last_name, False, "joining date is in the future"))
+        else:
+            results.append(SignupResult(first_name, last_name, True, ""))
+
+    return results

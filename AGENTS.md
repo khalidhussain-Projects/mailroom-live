@@ -45,16 +45,27 @@ Allowed so far:
 - Classes (started, ahead of the course's own pace — taught in plain terms
   before use): defining a class, `self`, writing `__init__` by hand to parse
   something, writing a method (e.g. `Issue.personalize`), and `@dataclass`
-  as a shortcut for a data-only class (`Subscriber`). No inheritance, no
-  other dataclass/class features yet.
+  as a shortcut for a data-only class (e.g. `SignupResult`). No inheritance,
+  no other dataclass/class features yet.
+- Pydantic (started, ahead of the course's own pace — taught in plain terms
+  before use): a `BaseModel` class whose fields are checked the moment one
+  is built, and `@field_validator` for a custom check on one field (e.g.
+  `Signup` in `signups.py`). The one third-party package allowed so far,
+  added with `uv add pydantic`.
+- try/except (started, narrowly — taught in plain terms before use): `try:`
+  runs some code; if it raises an error partway through, Python jumps to
+  the matching `except SomeError:` instead of crashing, and carries on from
+  there. Allowed only to catch Pydantic's `ValidationError` when a row
+  fails the `Signup` model, so the bad row can be reported instead of
+  crashing the program — not general error handling yet.
 
 Explicitly **not yet covered — do not use until the learner has done the
 corresponding lesson**:
 - Writing files (13.8 covers reading; writing hasn't been taught yet)
-- try/except error handling (not yet covered — 13.10 is about *reading*
-  errors/tracebacks, not handling them)
-- Third-party packages / imports beyond the Python standard library basics
-  already implied by the lessons above
+- try/except for anything other than catching Pydantic's `ValidationError`
+  (see above) — 13.10 is about *reading* errors/tracebacks, not handling
+  them generally yet
+- Third-party packages other than Pydantic (see above)
 
 As the learner progresses through later lessons, update this section to
 reflect the new ceiling.
@@ -170,12 +181,17 @@ mailroom/                (a.k.a. mailroom-live project root)
 │       │                             #   each taking an Issue object
 │       ├── issue.py                  # the Issue class (subject, preview, body, links,
 │       │                             #   personalize), and check_issue: runs every check on one
+│       ├── signups.py                # the Signup Pydantic model (validates one row from
+│       │                             #   outside) and import_signups: builds a SignupResult
+│       │                             #   (accepted/rejected + reason) for every row
 │       └── commands.py               # reads files, parses CLI words, prints, and main(). Commands:
 │                                     #   uv run mailroom subscribers [--since-days N] [--run-date YYYY-MM-DD]
 │                                     #   uv run mailroom next-send [--run-date YYYY-MM-DD]
 │                                     #   uv run mailroom check <issue file>   (prints problems + exit 1, or OK + exit 0)
+│                                     #   uv run mailroom import <signups file> [--run-date YYYY-MM-DD]
+│                                     #     (prints each row as accepted or rejected, with the reason)
 ├── test_mailroom.py    # pytest tests, one per behavior (run: uv run pytest)
-├── data/               # subscribers.csv (and leads.csv)
+├── data/               # subscribers.csv, leads.csv, and new-signups.csv
 ├── docs/
 │   └── email-rules.md  # the rules every newsletter issue must follow
 ├── issues/             # newsletter issues, e.g. issue-01.md
