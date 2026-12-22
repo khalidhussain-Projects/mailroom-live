@@ -13,8 +13,8 @@ fundamentals in Python, one concept at a time.
 
 ## Current concept level — IMPORTANT, read before writing any code
 
-The learner has completed lessons **13.1 through 13.7**, plus **reading
-files** (13.8) and **reading `sys.argv` command-line arguments** (introduced
+The learner has completed **Chapter 13 and Chapter 14 up to 14.7**
+(14.1–14.7 include writing files and JSON), plus **reading `sys.argv` command-line arguments** (introduced
 ad hoc to build the `subscribers` command — not a numbered lesson in the
 course, but taught in plain terms before use). Any code written in this
 repo, by a human or an AI assistant, **must only use concepts covered
@@ -58,10 +58,13 @@ Allowed so far:
   there. Allowed only to catch Pydantic's `ValidationError` when a row
   fails the `Signup` model, so the bad row can be reported instead of
   crashing the program — not general error handling yet.
+- Writing files and JSON (covered by 14.7): `open(path, "w")` and
+  `.write()`, making a folder with `os.makedirs(..., exist_ok=True)`, and
+  `json.dumps(..., indent=2)` to turn lists and dictionaries into JSON text.
+  Only `commands.py` writes files.
 
 Explicitly **not yet covered — do not use until the learner has done the
 corresponding lesson**:
-- Writing files (13.8 covers reading; writing hasn't been taught yet)
 - try/except for anything other than catching Pydantic's `ValidationError`
   (see above) — 13.10 is about *reading* errors/tracebacks, not handling
   them generally yet
@@ -187,6 +190,9 @@ mailroom/                (a.k.a. mailroom-live project root)
 │       │                             #   each taking an Issue object
 │       ├── issue.py                  # the Issue class (subject, preview, body, links,
 │       │                             #   personalize), and check_issue: runs every check on one
+│       ├── sending.py                # build_send_plan: checks the issue, then one PlannedEmail
+│       │                             #   (to, subject, body with every placeholder filled) per
+│       │                             #   subscriber; no entries if the check fails
 │       ├── signups.py                # the Signup Pydantic model (validates one row from
 │       │                             #   outside) and import_signups: builds a SignupResult
 │       │                             #   (accepted/rejected + reason) for every row
@@ -196,10 +202,14 @@ mailroom/                (a.k.a. mailroom-live project root)
 │                                     #   uv run mailroom check <issue file>   (prints problems + exit 1, or OK + exit 0)
 │                                     #   uv run mailroom import <signups file> [--run-date YYYY-MM-DD]
 │                                     #     (prints each row as accepted or rejected, with the reason)
+│                                     #   uv run mailroom send <issue file> --dry-run [--run-date YYYY-MM-DD]
+│                                     #     (checks the issue, then writes outbox/plan.json;
+│                                     #     without --dry-run it stops with exit 2)
 ├── test_mailroom.py    # pytest tests, one per behavior (run: uv run pytest)
 ├── data/               # subscribers.csv, leads.csv, and new-signups.csv
 ├── docs/
 │   └── email-rules.md  # the rules every newsletter issue must follow
+├── outbox/             # plan.json written by `send --dry-run` (not in git)
 ├── issues/             # newsletter issues, e.g. issue-01.md
 ├── pyproject.toml      # project metadata + dependencies, and the mailroom script entry point (managed by uv)
 ├── uv.lock             # exact locked dependency versions (do not hand-edit)

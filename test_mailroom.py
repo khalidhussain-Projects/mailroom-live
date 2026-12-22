@@ -14,6 +14,7 @@ from mailroom.subscribers_and_dates import (
 from mailroom.checks import check_subject
 from mailroom.issue import Issue, check_issue
 from mailroom.signups import import_signups, is_future_joining_date, check_signups, missing_columns
+from mailroom.sending import build_send_plan
 
 DATA_FILE = "data/subscribers.csv"
 SIGNUPS_FILE = "data/new-signups.csv"
@@ -585,3 +586,32 @@ def test_import_lists_every_reason_for_a_row_with_two_things_wrong():
     content = content + "Ayla,Demir,ayla.demir.example.com,students-abroad,2026-11-10,\n"
     result = import_signups(content, date(2026, 12, 21))[0]
     assert result.reasons == ["email must contain @", "consent must not be empty"]
+
+
+# ---- The send plan (mailroom send <issue> --dry-run) ----
+
+def send_plan_for(issue_text):
+    # Build the plan for the real subscribers, on the run date 2026-12-07.
+    subscribers = parse_subscribers(read_subscribers(DATA_FILE))
+    return build_send_plan(Issue(issue_text), subscribers, date(2026, 12, 7))
+
+
+def test_send_plan_has_one_entry_for_each_of_the_24_subscribers():
+    plan = send_plan_for(read_subscribers("issues/issue-01.md"))
+    assert len(plan.entries) == 24
+
+
+def test_first_send_plan_entry_goes_to_ayesha_khan():
+    plan = send_plan_for(read_subscribers("issues/issue-01.md"))
+    assert plan.entries[0].to == "ayesha.khan@example.com"
+
+
+def test_first_send_plan_entry_says_hi_ayesha():
+    plan = send_plan_for(read_subscribers("issues/issue-01.md"))
+    assert "Hi Ayesha" in plan.entries[0].text
+
+
+def test_an_issue_that_fails_the_check_gets_no_send_plan_entries():
+    # No "Subject:" line, so the check fails.
+    plan = send_plan_for("Hi {{first_name}},\nThis issue has no subject line.")
+    assert plan.entries == []

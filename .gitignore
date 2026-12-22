@@ -8,3 +8,6 @@ wheels/
 
 # Virtual environments
 .venv
+
+# The send plan written by `mailroom send --dry-run`
+outbox/

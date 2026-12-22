@@ -1,3 +1,4 @@
+import json
 import os
 import sys
 from datetime import date, timedelta
@@ -13,8 +14,11 @@ from mailroom.subscribers_and_dates import (
 )
 from mailroom.issue import Issue, check_issue
 from mailroom.signups import check_signups, missing_columns
+from mailroom.sending import build_send_plan
 
 DATA_FILE = "data/subscribers.csv"
+OUTBOX_FOLDER = "outbox"
+PLAN_FILE = "outbox/plan.json"
 
 
 def read_subscribers(path):
@@ -111,6 +115,48 @@ def run_import(words):
     sys.exit(0)
 
 
+def run_send(words):
+    # uv run mailroom send issues/issue-01.md --dry-run --run-date 2026-12-07
+    if len(words) < 2:
+        print("Usage: uv run mailroom send <issue file> --dry-run [--run-date YYYY-MM-DD]")
+        sys.exit(1)
+
+    # Real sending isn't built yet, so without --dry-run nothing happens.
+    if "--dry-run" not in words:
+        print("Real sending isn't built yet. Add --dry-run to write the plan.")
+        sys.exit(2)
+
+    path = words[1]
+    if not os.path.exists(path):
+        print(f"There is no file called {path}.")
+        sys.exit(2)
+
+    # Check the issue first: if it breaks a rule, no plan is written.
+    issue = Issue(read_subscribers(path))
+    problems = check_issue(issue)
+    if problems:
+        for problem in problems:
+            print(problem)
+        print("No plan written.")
+        sys.exit(1)
+
+    subscribers = parse_subscribers(read_subscribers(DATA_FILE))
+    run_date = get_run_date(words)
+    plan = build_send_plan(issue, subscribers, run_date)
+
+    # Turn the plan into plain lists and dictionaries, so json can write it.
+    entries = []
+    for entry in plan.entries:
+        entries.append({"to": entry.to, "subject": entry.subject, "text": entry.text})
+    plan_data = {"run_date": plan.run_date.isoformat(), "entries": entries}
+
+    os.makedirs(OUTBOX_FOLDER, exist_ok=True)  # make outbox/ if it isn't there yet
+    with open(PLAN_FILE, "w") as f:
+        f.write(json.dumps(plan_data, indent=2))
+    print(f"Wrote {PLAN_FILE}: {len(entries)} emails for {plan.run_date}.")
+    sys.exit(0)
+
+
 def main():
     words = sys.argv[1:]  # everything typed after the program name
     if len(words) > 0 and words[0] == "subscribers":
@@ -121,6 +167,8 @@ def main():
         run_check(words)
     elif len(words) > 0 and words[0] == "import":
         run_import(words)
+    elif len(words) > 0 and words[0] == "send":
+        run_send(words)
     else:
         print("Hello from mailroom-live!")
 
