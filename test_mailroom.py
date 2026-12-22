@@ -482,3 +482,32 @@ def test_a_joining_date_on_the_run_date_is_not_a_future_date():
 
 def test_a_joining_date_before_the_run_date_is_not_a_future_date():
     assert is_future_joining_date(date(2026, 11, 1), date(2026, 12, 21)) == False
+
+
+# ---- Empty names and consent (the learner's rule: only spaces counts as empty) ----
+
+def row_is_accepted(first_name, last_name, consent):
+    # Import one made-up row where everything but the names and consent is fine.
+    content = "first_name,last_name,email,group,joined_on,consent\n"
+    content = content + first_name + "," + last_name + ",ayla.demir@example.com,students-abroad,2026-11-10," + consent + "\n"
+    return import_signups(content, date(2026, 12, 21))[0].accepted
+
+
+def test_empty_first_name_is_rejected():
+    assert row_is_accepted("", "Demir", "waitlist form") == False
+
+
+def test_empty_last_name_is_rejected():
+    assert row_is_accepted("Ayla", "", "waitlist form") == False
+
+
+def test_first_name_of_only_spaces_is_rejected():
+    assert row_is_accepted("   ", "Demir", "waitlist form") == False
+
+
+def test_last_name_of_only_spaces_is_rejected():
+    assert row_is_accepted("Ayla", "   ", "waitlist form") == False
+
+
+def test_consent_of_only_spaces_is_rejected():
+    assert row_is_accepted("Ayla", "Demir", "   ") == False

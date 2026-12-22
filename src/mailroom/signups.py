@@ -16,6 +16,21 @@ class Signup(BaseModel):
     joined_on: date  # Pydantic itself rejects text that isn't a real date
     consent: str
 
+    @field_validator("first_name")
+    @classmethod
+    def first_name_must_not_be_empty(cls, value):
+        # Only spaces counts as empty too (the learner's rule).
+        if value.strip() == "":
+            raise ValueError("first name must not be empty")
+        return value
+
+    @field_validator("last_name")
+    @classmethod
+    def last_name_must_not_be_empty(cls, value):
+        if value.strip() == "":
+            raise ValueError("last name must not be empty")
+        return value
+
     @field_validator("email")
     @classmethod
     def email_must_look_real(cls, value):
@@ -40,7 +55,7 @@ class Signup(BaseModel):
     @field_validator("consent")
     @classmethod
     def consent_must_not_be_empty(cls, value):
-        if value == "":
+        if value.strip() == "":  # only spaces counts as empty too
             raise ValueError("consent must not be empty")
         return value
 
