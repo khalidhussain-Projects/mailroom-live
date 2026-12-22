@@ -26,6 +26,8 @@ class Signup(BaseModel):
         domain = value.split("@")[1]
         if "." not in domain:
             raise ValueError("email must have a dot after the @")
+        if domain != "example.com":
+            raise ValueError(f"email domain must be example.com, not {domain!r}")
         return value
 
     @field_validator("group")
@@ -49,6 +51,13 @@ class SignupResult:
     last_name: str
     accepted: bool
     reason: str  # "" when accepted
+
+
+def is_future_joining_date(joined_on, run_date):
+    # Our own rule: a joining date after the run date is rejected. This
+    # can't live inside the Signup model -- see AGENTS.md's dates rule and
+    # the explanation given alongside this change.
+    return joined_on > run_date
 
 
 def import_signups(content, run_date):
@@ -86,7 +95,7 @@ def import_signups(content, run_date):
             results.append(SignupResult(first_name, last_name, False, reason))
             continue
 
-        if signup.joined_on > run_date:
+        if is_future_joining_date(signup.joined_on, run_date):
             results.append(SignupResult(first_name, last_name, False, "joining date is in the future"))
         else:
             results.append(SignupResult(first_name, last_name, True, ""))

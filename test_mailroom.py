@@ -13,7 +13,7 @@ from mailroom.subscribers_and_dates import (
 )
 from mailroom.checks import check_subject
 from mailroom.issue import Issue, check_issue
-from mailroom.signups import import_signups
+from mailroom.signups import import_signups, is_future_joining_date
 
 DATA_FILE = "data/subscribers.csv"
 SIGNUPS_FILE = "data/new-signups.csv"
@@ -393,9 +393,10 @@ TPL Life, {{company_address}} · Unsubscribe: {{unsubscribe_url}}""")
 
 # ---- Importing new signups: every row goes through the Subscriber model ----
 # The learner's predictions for data/new-signups.csv:
-#   accepted: Maria, Sara, Ines
-#   rejected: Omar, Lena, Kofi, Hana, and Tom (the learner decided a
-#   joining date in the future is rejected)
+#   accepted: Maria, Ines
+#   rejected: Omar, Lena, Kofi, Hana, Tom (the learner decided a
+#   joining date in the future is rejected), and Sara (the learner decided
+#   the email domain must be example.com)
 
 def signup_result_for(first_name):
     # Import the real signups file and return the result for one person.
@@ -410,8 +411,8 @@ def test_maria_with_every_field_filled_in_is_accepted():
     assert signup_result_for("Maria").accepted == True
 
 
-def test_sara_with_a_gmail_address_is_accepted():
-    assert signup_result_for("Sara").accepted == True
+def test_sara_with_a_gmail_address_is_rejected():
+    assert signup_result_for("Sara").accepted == False
 
 
 def test_tom_who_joins_in_january_2027_is_rejected():
@@ -462,3 +463,22 @@ def test_email_with_no_at_is_rejected():
 
 def test_email_with_a_space_at_the_start_is_rejected():
     assert email_is_accepted(" maria.lopez@example.com") == False
+
+
+def test_email_with_a_different_domain_is_rejected():
+    assert email_is_accepted("maria.lopez@gmail.com") == False
+
+
+# ---- Telling a future joining date from one that isn't (the model can't do
+# this check itself -- see AGENTS.md) ----
+
+def test_a_joining_date_after_the_run_date_is_a_future_date():
+    assert is_future_joining_date(date(2027, 1, 15), date(2026, 12, 21)) == True
+
+
+def test_a_joining_date_on_the_run_date_is_not_a_future_date():
+    assert is_future_joining_date(date(2026, 12, 21), date(2026, 12, 21)) == False
+
+
+def test_a_joining_date_before_the_run_date_is_not_a_future_date():
+    assert is_future_joining_date(date(2026, 11, 1), date(2026, 12, 21)) == False
