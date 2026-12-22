@@ -133,6 +133,12 @@ reflect the new ceiling.
   export, typed-in text) is turned into a model object first — e.g. a
   signup row becomes a `Subscriber` — and only then does any other code
   look at it. A row the model rejects is reported, never used.
+- **Report every problem with its row. No traceback for a user's mistake.**
+  Bad data is a report, not a crash: reading subscribers gives back the
+  good ones *and* every problem, each naming its row and field. A command
+  prints all the problems and exits with 1. A mistake that stops
+  everything (the file doesn't exist, or its columns are wrong) prints
+  one plain sentence, with no traceback, and exits with 2.
 - **What the Subscriber model accepts (learner's decisions).** An email
   is accepted only in the normal shape: an `@` and a dot after it, with no
   spaces (`maria.lopez@example.com` yes; `maria.lopez@example`,

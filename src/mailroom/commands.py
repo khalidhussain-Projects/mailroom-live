@@ -1,3 +1,4 @@
+import os
 import sys
 from datetime import date, timedelta
 
@@ -11,7 +12,7 @@ from mailroom.subscribers_and_dates import (
     GROUPS,
 )
 from mailroom.issue import Issue, check_issue
-from mailroom.signups import import_signups
+from mailroom.signups import check_signups, missing_columns
 
 DATA_FILE = "data/subscribers.csv"
 
@@ -86,14 +87,28 @@ def run_import(words):
         print("Usage: uv run mailroom import <signups file>")
         sys.exit(1)
 
-    content = read_subscribers(words[1])
+    path = words[1]
+    # A mistake that stops everything: one plain sentence, exit code 2.
+    if not os.path.exists(path):
+        print(f"There is no file called {path}.")
+        sys.exit(2)
+
+    content = read_subscribers(path)
+    missing = missing_columns(content)
+    if missing:
+        print(f"{path} is missing these columns: {', '.join(missing)}.")
+        sys.exit(2)
+
     run_date = get_run_date(words)
-    results = import_signups(content, run_date)
-    for result in results:
-        if result.accepted:
-            print(f"{result.first_name} {result.last_name}: accepted")
-        else:
-            print(f"{result.first_name} {result.last_name}: rejected ({result.reason})")
+    report = check_signups(content, run_date)
+    for signup in report.good:
+        print(f"{signup.first_name} {signup.last_name}: accepted")
+    for problem in report.problems:
+        print(f"Line {problem.line}, {problem.field}: {problem.message}")
+
+    if report.problems:
+        sys.exit(1)  # exit code 1: some rows had problems
+    sys.exit(0)
 
 
 def main():

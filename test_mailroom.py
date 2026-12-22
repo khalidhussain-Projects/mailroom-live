@@ -13,7 +13,7 @@ from mailroom.subscribers_and_dates import (
 )
 from mailroom.checks import check_subject
 from mailroom.issue import Issue, check_issue
-from mailroom.signups import import_signups, is_future_joining_date
+from mailroom.signups import import_signups, is_future_joining_date, check_signups, missing_columns
 
 DATA_FILE = "data/subscribers.csv"
 SIGNUPS_FILE = "data/new-signups.csv"
@@ -511,3 +511,77 @@ def test_last_name_of_only_spaces_is_rejected():
 
 def test_consent_of_only_spaces_is_rejected():
     assert row_is_accepted("Ayla", "Demir", "   ") == False
+
+
+# ---- Bad data is a report, not a crash: the good ones plus every problem,
+# each with its line in the file and its field ----
+
+def signup_report():
+    content = read_subscribers(SIGNUPS_FILE)
+    return check_signups(content, date(2026, 12, 21))
+
+
+def problem_for_line(line):
+    # The first problem reported on one line of the file.
+    for problem in signup_report().problems:
+        if problem.line == line:
+            return problem
+
+
+def test_new_signups_file_gives_2_good_subscribers():
+    good = signup_report().good
+    assert len(good) == 2
+    assert good[0].first_name == "Maria"
+    assert good[1].first_name == "Ines"
+
+
+def test_new_signups_file_gives_6_problems():
+    assert len(signup_report().problems) == 6
+
+
+def test_omar_problem_is_line_3_email():
+    assert problem_for_line(3).field == "email"
+
+
+def test_lena_problem_is_line_4_consent():
+    assert problem_for_line(4).field == "consent"
+
+
+def test_kofi_problem_is_line_5_group():
+    assert problem_for_line(5).field == "group"
+
+
+def test_hana_problem_is_line_6_joined_on():
+    assert problem_for_line(6).field == "joined_on"
+
+
+def test_sara_problem_is_line_7_email():
+    assert problem_for_line(7).field == "email"
+
+
+def test_tom_problem_is_line_8_joined_on():
+    assert problem_for_line(8).field == "joined_on"
+
+
+def test_a_row_with_two_things_wrong_gives_two_problems_on_the_same_line():
+    content = "first_name,last_name,email,group,joined_on,consent\n"
+    content = content + "Ayla,Demir,ayla.demir.example.com,students-abroad,2026-11-10,\n"
+    problems = check_signups(content, date(2026, 12, 21)).problems
+    assert len(problems) == 2
+    assert problems[0].line == 2
+    assert problems[1].line == 2
+
+
+def test_a_file_without_an_email_column_is_missing_email():
+    content = "first_name,last_name,group,joined_on,consent\n"
+    content = content + "Ayla,Demir,students-abroad,2026-11-10,waitlist form\n"
+    assert missing_columns(content) == ["email"]
+
+
+def test_import_lists_every_reason_for_a_row_with_two_things_wrong():
+    # The learner's decision: a rejected row keeps a list of every reason,
+    # not just the first one.
+    content = "first_name,last_name,email,group,joined_on,consent\n"
+    content = content + "Ayla,Demir,ayla.demir.example.com,students-abroad,2026-11-10,\n"
+    result = import_signups(content, date(2026, 12, 21))[0]
+    assert result.reasons == ["email must contain @", "consent must not be empty"]
