@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "resend": {
+      "command": "node",
+      "args": [".claude/mcp/resend-launch.mjs"]
+    }
+  }
+}

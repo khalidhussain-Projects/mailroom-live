@@ -14,7 +14,8 @@ from mailroom.subscribers_and_dates import (
 from mailroom.checks import check_subject
 from mailroom.issue import Issue, check_issue
 from mailroom.signups import import_signups, is_future_joining_date, check_signups, missing_columns
-from mailroom.sending import build_send_plan
+from mailroom.sending import build_send_plan, plan_email
+from mailroom.delivery import send_email, get_email_status, is_local_address, is_safe_recipient
 
 DATA_FILE = "data/subscribers.csv"
 SIGNUPS_FILE = "data/new-signups.csv"
@@ -615,3 +616,128 @@ def test_an_issue_that_fails_the_check_gets_no_send_plan_entries():
     # No "Subject:" line, so the check fails.
     plan = send_plan_for("Hi {{first_name}},\nThis issue has no subject line.")
     assert plan.entries == []
+
+
+# ---- Sending one email (mailroom send-one <issue> --to <address>) ----
+# No test needs the real server: FakeServer stands in for it. It remembers
+# what it was sent, and always gives back the reply it was made with.
+
+LOCAL = "http://localhost:4000"
+
+
+class FakeReply:
+    def __init__(self, status_code, data):
+        self.status_code = status_code
+        self.data = data
+        self.text = str(data)
+
+    def json(self):
+        return self.data
+
+
+class FakeServer:
+    def __init__(self, status_code, data):
+        self.reply = FakeReply(status_code, data)
+        self.requests = []
+
+    def post(self, url, headers, json):
+        self.requests.append({"url": url, "headers": headers, "json": json})
+        return self.reply
+
+    def get(self, url, headers):
+        self.requests.append({"url": url, "headers": headers})
+        return self.reply
+
+
+def issue_01_email(to):
+    return plan_email(Issue(read_subscribers("issues/issue-01.md")), to, "there")
+
+
+def test_localhost_with_a_port_is_a_local_address():
+    assert is_local_address("http://localhost:4000") == True
+
+
+def test_the_real_resend_address_is_not_local():
+    assert is_local_address("https://api.resend.com") == False
+
+
+def test_a_website_name_starting_with_localhost_is_not_local():
+    assert is_local_address("http://localhost.evil.com") == False
+
+
+def test_localhost_used_as_a_login_name_is_not_local():
+    assert is_local_address("http://localhost:4000@evil.com") == False
+
+
+def test_example_com_recipient_is_safe():
+    assert is_safe_recipient("maria.lopez@example.com") == True
+
+
+def test_resend_dev_recipient_is_safe():
+    assert is_safe_recipient("delivered@resend.dev") == True
+
+
+def test_gmail_recipient_is_not_safe():
+    assert is_safe_recipient("maria.lopez@gmail.com") == False
+
+
+def test_recipient_at_a_lookalike_domain_is_not_safe():
+    assert is_safe_recipient("maria.lopez@notexample.com") == False
+
+
+def test_second_recipient_hidden_behind_a_comma_is_not_safe():
+    assert is_safe_recipient("maria@gmail.com,delivered@resend.dev") == False
+
+
+def test_nothing_is_sent_when_the_address_is_not_localhost():
+    server = FakeServer(200, {"id": "abc"})
+    result = send_email(server, "https://api.resend.com", "re_practice", issue_01_email("delivered@resend.dev"))
+    assert server.requests == []
+    assert len(result.problems) == 1
+
+
+def test_nothing_is_sent_when_the_recipient_is_not_safe():
+    server = FakeServer(200, {"id": "abc"})
+    result = send_email(server, LOCAL, "re_practice", issue_01_email("maria.lopez@gmail.com"))
+    assert server.requests == []
+    assert len(result.problems) == 1
+
+
+def test_a_good_email_gives_back_200_and_the_id():
+    server = FakeServer(200, {"id": "abc"})
+    result = send_email(server, LOCAL, "re_practice", issue_01_email("delivered@resend.dev"))
+    assert result.status_code == 200
+    assert result.email_id == "abc"
+
+
+def test_the_email_is_posted_to_emails_with_the_key_as_a_bearer_header():
+    server = FakeServer(200, {"id": "abc"})
+    send_email(server, LOCAL, "re_practice", issue_01_email("delivered@resend.dev"))
+    assert server.requests[0]["url"] == "http://localhost:4000/emails"
+    assert server.requests[0]["headers"] == {"Authorization": "Bearer re_practice"}
+
+
+def test_the_posted_email_has_from_to_subject_and_text():
+    server = FakeServer(200, {"id": "abc"})
+    email = issue_01_email("delivered@resend.dev")
+    send_email(server, LOCAL, "re_practice", email)
+    assert server.requests[0]["json"] == {
+        "from": "onboarding@resend.dev",
+        "to": ["delivered@resend.dev"],
+        "subject": "The TPL Life Travelers club opens Monday",
+        "text": email.text,
+    }
+
+
+def test_an_email_the_server_rejects_has_a_problem_and_no_id():
+    server = FakeServer(422, {"message": "bad email"})
+    result = send_email(server, LOCAL, "re_practice", issue_01_email("delivered@resend.dev"))
+    assert result.status_code == 422
+    assert result.email_id == ""
+    assert len(result.problems) == 1
+
+
+def test_getting_the_email_back_gives_its_status():
+    server = FakeServer(200, {"id": "abc", "status": "delivered"})
+    assert get_email_status(server, LOCAL, "re_practice", "abc") == "delivered"
+    assert server.requests[0]["url"] == "http://localhost:4000/emails/abc"

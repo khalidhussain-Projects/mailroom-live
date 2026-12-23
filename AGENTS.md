@@ -50,8 +50,8 @@ Allowed so far:
 - Pydantic (started, ahead of the course's own pace — taught in plain terms
   before use): a `BaseModel` class whose fields are checked the moment one
   is built, and `@field_validator` for a custom check on one field (e.g.
-  `Signup` in `signups.py`). The one third-party package allowed so far,
-  added with `uv add pydantic`.
+  `Signup` in `signups.py`). Added with `uv add pydantic`. Pydantic and
+  httpx are the only third-party packages allowed so far.
 - try/except (started, narrowly — taught in plain terms before use): `try:`
   runs some code; if it raises an error partway through, Python jumps to
   the matching `except SomeError:` instead of crashing, and carries on from
@@ -62,13 +62,18 @@ Allowed so far:
   `.write()`, making a folder with `os.makedirs(..., exist_ok=True)`, and
   `json.dumps(..., indent=2)` to turn lists and dictionaries into JSON text.
   Only `commands.py` writes files.
+- Web requests with httpx (started, narrowly — taught in plain terms before
+  use): `client.post(...)` and `client.get(...)`, status codes, `.json()` on
+  a reply, and a Bearer header. Only for the email server.
+- Environment variables: `os.environ.get(name, default)`. Only `commands.py`
+  reads them.
 
 Explicitly **not yet covered — do not use until the learner has done the
 corresponding lesson**:
 - try/except for anything other than catching Pydantic's `ValidationError`
   (see above) — 13.10 is about *reading* errors/tracebacks, not handling
   them generally yet
-- Third-party packages other than Pydantic (see above)
+- Third-party packages other than Pydantic and httpx (see above)
 
 As the learner progresses through later lessons, update this section to
 reflect the new ceiling.
@@ -142,6 +147,13 @@ reflect the new ceiling.
   prints all the problems and exits with 1. A mistake that stops
   everything (the file doesn't exist, or its columns are wrong) prints
   one plain sentence, with no traceback, and exits with 2.
+- **The key and the address come from the environment.** `RESEND_API_KEY`
+  and `RESEND_API_URL`, defaulting to `re_practice` and
+  `http://localhost:4000`. Never write a real key in the code or in git.
+- **Sending works only against localhost.** `send_email` in `delivery.py`
+  refuses any other address, and any recipient not at `@example.com` or
+  `@resend.dev`. Never remove or go around these guards. Tests must not need
+  the server: they use the `FakeServer` class in `test_mailroom.py`.
 - **What the Subscriber model accepts (learner's decisions).** An email
   is accepted only in the normal shape: an `@` and a dot after it, with no
   spaces (`maria.lopez@example.com` yes; `maria.lopez@example`,
@@ -193,6 +205,8 @@ mailroom/                (a.k.a. mailroom-live project root)
 │       ├── sending.py                # build_send_plan: checks the issue, then one PlannedEmail
 │       │                             #   (to, subject, body with every placeholder filled) per
 │       │                             #   subscriber; no entries if the check fails
+│       ├── delivery.py               # send_email (guards first, then POST /emails) and
+│       │                             #   get_email_status (GET the email back by its id)
 │       ├── signups.py                # the Signup Pydantic model (validates one row from
 │       │                             #   outside) and import_signups: builds a SignupResult
 │       │                             #   (accepted/rejected + reason) for every row
@@ -205,6 +219,9 @@ mailroom/                (a.k.a. mailroom-live project root)
 │                                     #   uv run mailroom send <issue file> --dry-run [--run-date YYYY-MM-DD]
 │                                     #     (checks the issue, then writes outbox/plan.json;
 │                                     #     without --dry-run it stops with exit 2)
+│                                     #   uv run mailroom send-one <issue file> --to <address>
+│                                     #     (sends one email to the practice server, prints the
+│                                     #     status code, the id, and the email's status)
 ├── test_mailroom.py    # pytest tests, one per behavior (run: uv run pytest)
 ├── data/               # subscribers.csv, leads.csv, and new-signups.csv
 ├── docs/

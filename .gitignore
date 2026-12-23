@@ -6,8 +6,15 @@ dist/
 wheels/
 *.egg-info
 
+# Secrets
+.env
+.env.*
+!.env.example
+
 # Virtual environments
 .venv
+venv/
+__pycache__/
 
 # The send plan written by `mailroom send --dry-run`
 outbox/

@@ -3,6 +3,8 @@ import os
 import sys
 from datetime import date, timedelta
 
+import httpx
+
 from mailroom.subscribers_and_dates import (
     parse_subscribers,
     count_emails,
@@ -14,7 +16,8 @@ from mailroom.subscribers_and_dates import (
 )
 from mailroom.issue import Issue, check_issue
 from mailroom.signups import check_signups, missing_columns
-from mailroom.sending import build_send_plan
+from mailroom.sending import build_send_plan, plan_email
+from mailroom.delivery import send_email, get_email_status
 
 DATA_FILE = "data/subscribers.csv"
 OUTBOX_FOLDER = "outbox"
@@ -157,6 +160,56 @@ def run_send(words):
     sys.exit(0)
 
 
+def run_send_one(words):
+    # uv run mailroom send-one issues/issue-01.md --to delivered@resend.dev
+    to = get_option(words, "--to")
+    if len(words) < 2 or not to:
+        print("Usage: uv run mailroom send-one <issue file> --to <email address>")
+        sys.exit(1)
+
+    path = words[1]
+    if not os.path.exists(path):
+        print(f"There is no file called {path}.")
+        sys.exit(2)
+
+    issue = Issue(read_subscribers(path))
+    problems = check_issue(issue)
+    if problems:
+        for problem in problems:
+            print(problem)
+        print("Nothing sent.")
+        sys.exit(1)
+
+    # The address and the key come from the environment, never from the code.
+    address = os.environ.get("RESEND_API_URL", "http://localhost:4000").rstrip("/")
+    key = os.environ.get("RESEND_API_KEY", "re_practice")
+
+    # trust_env=False: ignore the computer's proxy settings, so a request to
+    # localhost can't be passed on to another computer.
+    client = httpx.Client(trust_env=False)
+    email = plan_email(issue, to, "there")  # no name for a test address: "Hi there"
+    result = send_email(client, address, key, email)
+    if result.status_code == 0:
+        for problem in result.problems:
+            print(problem)
+        print("Nothing sent.")
+        sys.exit(2)
+
+    print(f"Status code: {result.status_code}")
+    if result.problems:
+        for problem in result.problems:
+            print(problem)
+        sys.exit(1)
+    print(f"Id: {result.email_id}")
+
+    status = get_email_status(client, address, key, result.email_id)
+    if not status:
+        print("The email was sent, but the server didn't give it back.")
+        sys.exit(1)
+    print(f"Email status: {status}")
+    sys.exit(0)
+
+
 def main():
     words = sys.argv[1:]  # everything typed after the program name
     if len(words) > 0 and words[0] == "subscribers":
@@ -169,6 +222,8 @@ def main():
         run_import(words)
     elif len(words) > 0 and words[0] == "send":
         run_send(words)
+    elif len(words) > 0 and words[0] == "send-one":
+        run_send_one(words)
     else:
         print("Hello from mailroom-live!")
 

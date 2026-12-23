@@ -29,6 +29,15 @@ def fill_placeholders(text, first_name):
     return text
 
 
+def plan_email(issue, to, first_name):
+    # One finished email: this issue, for this person.
+    return PlannedEmail(
+        to=to,
+        subject=fill_placeholders(issue.subject, first_name),
+        text=fill_placeholders(issue.body.strip(), first_name),
+    )
+
+
 def build_send_plan(issue, subscribers, run_date):
     # The issue is checked first: if any rule fails, nobody gets it.
     if check_issue(issue):
@@ -36,9 +45,5 @@ def build_send_plan(issue, subscribers, run_date):
 
     entries = []
     for subscriber in subscribers:
-        entries.append(PlannedEmail(
-            to=subscriber.email,
-            subject=fill_placeholders(issue.subject, subscriber.first_name),
-            text=fill_placeholders(issue.body.strip(), subscriber.first_name),
-        ))
+        entries.append(plan_email(issue, subscriber.email, subscriber.first_name))
     return SendPlan(run_date, entries)
