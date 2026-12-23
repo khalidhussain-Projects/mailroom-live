@@ -32,3 +32,26 @@ does the server ever hear about it?
 - Second: "Refused: maria.lopez@gmail.com is not at @example.com or
   @resend.dev." The server had 2 emails before and the same 2 after, so it
   never heard about it.
+
+## Sending to an address that bounces (2026-12-23)
+
+**Question:** What will send-one print for bounced@resend.dev: which status
+code, is there an id, and what is the email's status?
+
+**My prediction:**
+
+- Status code: 200
+- Id: yes
+- Email status: bounced
+
+**What really happened:**
+
+```
+Status code: 200
+Id: 194e0e04-eb7e-40da-b82c-8dc8a39c034d
+Email status: delivered
+```
+
+I got the 200 and the id right, but the status was `delivered`, not `bounced`.
+The practice server's code marks every email it accepts as delivered straight
+away (unless it's scheduled for later). It never looks at who the email is to.
