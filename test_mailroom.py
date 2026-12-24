@@ -1,6 +1,8 @@
 
 from datetime import date
 
+import httpx
+
 from mailroom.commands import read_subscribers, get_run_date
 from mailroom.subscribers_and_dates import (
     parse_subscribers,
@@ -15,7 +17,14 @@ from mailroom.checks import check_subject
 from mailroom.issue import Issue, check_issue
 from mailroom.signups import import_signups, is_future_joining_date, check_signups, missing_columns
 from mailroom.sending import build_send_plan, plan_email
-from mailroom.delivery import send_email, get_email_status, is_local_address, is_safe_recipient
+from mailroom.delivery import (
+    send_email,
+    get_email_status,
+    is_local_address,
+    is_safe_recipient,
+    send_with_retries,
+    get_status_with_retries,
+)
 
 DATA_FILE = "data/subscribers.csv"
 SIGNUPS_FILE = "data/new-signups.csv"
@@ -630,6 +639,7 @@ class FakeReply:
         self.status_code = status_code
         self.data = data
         self.text = str(data)
+        self.headers = {}
 
     def json(self):
         return self.data
@@ -739,5 +749,185 @@ def test_an_email_the_server_rejects_has_a_problem_and_no_id():
 
 def test_getting_the_email_back_gives_its_status():
     server = FakeServer(200, {"id": "abc", "status": "delivered"})
-    assert get_email_status(server, LOCAL, "re_practice", "abc") == "delivered"
+    assert get_email_status(server, LOCAL, "re_practice", "abc").status == "delivered"
     assert server.requests[0]["url"] == "http://localhost:4000/emails/abc"
+
+
+def test_an_unknown_id_is_reported_as_404_email_not_found():
+    server = FakeServer(404, {"message": "Email not found"})
+    result = get_email_status(server, LOCAL, "re_practice", "does-not-exist")
+    assert result.problems == ["404: Email not found"]
+
+
+def test_an_unknown_id_is_asked_for_only_once():
+    server = FakeServer(404, {"message": "Email not found"})
+    get_email_status(server, LOCAL, "re_practice", "does-not-exist")
+    assert len(server.requests) == 1
+
+
+class BrokenServer:
+    # Stands in for a server that never answers: every request raises an error.
+    def __init__(self, error):
+        self.error = error
+
+    def post(self, url, headers, json):
+        raise self.error
+
+    def get(self, url, headers):
+        raise self.error
+
+
+def test_sending_when_nobody_answers_is_reported_in_one_sentence():
+    server = BrokenServer(httpx.ConnectError("Connection refused"))
+    result = send_email(server, LOCAL, "re_practice", issue_01_email("delivered@resend.dev"))
+    assert result.problems == ["Nobody answered at http://localhost:4000. Is the server running?"]
+
+
+def test_an_email_was_not_sent_when_nobody_answers():
+    server = BrokenServer(httpx.ConnectError("Connection refused"))
+    result = send_email(server, LOCAL, "re_practice", issue_01_email("delivered@resend.dev"))
+    assert result.maybe_sent == False
+
+
+def test_an_email_may_have_been_sent_when_the_answer_is_lost():
+    server = BrokenServer(httpx.ReadTimeout("timed out"))
+    result = send_email(server, LOCAL, "re_practice", issue_01_email("delivered@resend.dev"))
+    assert result.maybe_sent == True
+
+
+def test_asking_for_a_status_when_nobody_answers_is_reported_in_one_sentence():
+    server = BrokenServer(httpx.ConnectError("Connection refused"))
+    result = get_email_status(server, LOCAL, "re_practice", "abc")
+    assert result.problems == ["Nobody answered at http://localhost:4000. Is the server running?"]
+
+
+class FakeClock:
+    # Stands in for the time module: writes down each wait instead of waiting.
+    def __init__(self):
+        self.waits = []
+
+    def sleep(self, seconds):
+        self.waits.append(seconds)
+
+
+class ChangingServer:
+    # Gives a different reply each time. None means nobody answers that time.
+    def __init__(self, replies):
+        self.replies = replies
+        self.requests = []
+
+    def next_reply(self):
+        reply = self.replies[len(self.requests) - 1]
+        if reply is None:
+            raise httpx.ConnectError("Connection refused")
+        return reply
+
+    def post(self, url, headers, json):
+        self.requests.append({"url": url, "headers": headers, "json": json})
+        return self.next_reply()
+
+    def get(self, url, headers):
+        self.requests.append({"url": url, "headers": headers})
+        return self.next_reply()
+
+
+def too_many_requests(seconds):
+    reply = FakeReply(429, {"message": "Too many requests"})
+    reply.headers = {"Retry-After": seconds}
+    return reply
+
+
+def send_issue_01(server, clock):
+    email = issue_01_email("delivered@resend.dev")
+    return send_with_retries(server, clock, LOCAL, "re_practice", email, "label-1")
+
+
+def test_a_422_is_never_sent_again():
+    server = ChangingServer([FakeReply(422, {"message": "no subject"})])
+    result = send_issue_01(server, FakeClock())
+    assert len(server.requests) == 1
+    assert result.status_code == 422
+
+
+def test_a_500_is_tried_again_and_can_then_work():
+    server = ChangingServer([FakeReply(500, {}), FakeReply(200, {"id": "abc"})])
+    result = send_issue_01(server, FakeClock())
+    assert result.email_id == "abc"
+
+
+def test_sending_is_tried_again_when_nobody_answers():
+    server = ChangingServer([None, FakeReply(200, {"id": "abc"})])
+    result = send_issue_01(server, FakeClock())
+    assert result.email_id == "abc"
+
+
+def test_sending_stops_after_3_tries():
+    server = ChangingServer([None, None, None, FakeReply(200, {"id": "abc"})])
+    result = send_issue_01(server, FakeClock())
+    assert len(server.requests) == 3
+    assert result.email_id == ""
+
+
+def test_each_wait_is_longer_than_the_one_before():
+    clock = FakeClock()
+    send_issue_01(ChangingServer([None, None, None]), clock)
+    assert clock.waits == [1, 2]
+
+
+def test_a_429_waits_as_long_as_the_server_says():
+    clock = FakeClock()
+    server = ChangingServer([too_many_requests("7"), FakeReply(200, {"id": "abc"})])
+    result = send_issue_01(server, clock)
+    assert clock.waits == [7]
+    assert result.email_id == "abc"
+
+
+def test_a_429_asking_for_more_than_a_minute_is_not_waited_for():
+    clock = FakeClock()
+    server = ChangingServer([too_many_requests("3600")])
+    result = send_issue_01(server, clock)
+    assert clock.waits == []
+    assert result.status_code == 429
+
+
+def test_every_try_carries_the_same_idempotency_key():
+    server = ChangingServer([None, None, FakeReply(200, {"id": "abc"})])
+    send_issue_01(server, FakeClock())
+    keys = []
+    for request in server.requests:
+        keys.append(request["headers"]["Idempotency-Key"])
+    assert keys == ["label-1", "label-1", "label-1"]
+
+
+def test_without_an_idempotency_key_a_send_is_not_tried_again():
+    server = ChangingServer([None])
+    email = issue_01_email("delivered@resend.dev")
+    send_with_retries(server, FakeClock(), LOCAL, "re_practice", email, "")
+    assert len(server.requests) == 1
+
+
+def test_an_email_lost_on_the_first_try_may_have_been_sent_even_if_the_last_try_never_connects():
+    server = ChangingServer([FakeReply(500, {}), None, None])
+    result = send_issue_01(server, FakeClock())
+    assert result.maybe_sent == True
+
+
+def test_a_refused_recipient_is_never_tried():
+    server = ChangingServer([])
+    clock = FakeClock()
+    email = issue_01_email("sara.ali@gmail.com")
+    send_with_retries(server, clock, LOCAL, "re_practice", email, "label-1")
+    assert server.requests == []
+    assert clock.waits == []
+
+
+def test_asking_for_an_unknown_id_is_never_tried_again():
+    server = ChangingServer([FakeReply(404, {"message": "Email not found"})])
+    get_status_with_retries(server, FakeClock(), LOCAL, "re_practice", "does-not-exist")
+    assert len(server.requests) == 1
+
+
+def test_asking_for_a_status_is_tried_again_after_a_500():
+    server = ChangingServer([FakeReply(500, {}), FakeReply(200, {"status": "delivered"})])
+    result = get_status_with_retries(server, FakeClock(), LOCAL, "re_practice", "abc")
+    assert result.status == "delivered"

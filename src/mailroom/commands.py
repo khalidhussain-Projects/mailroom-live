@@ -1,6 +1,8 @@
 import json
 import os
 import sys
+import time
+import uuid
 from datetime import date, timedelta
 
 import httpx
@@ -17,7 +19,7 @@ from mailroom.subscribers_and_dates import (
 from mailroom.issue import Issue, check_issue
 from mailroom.signups import check_signups, missing_columns
 from mailroom.sending import build_send_plan, plan_email
-from mailroom.delivery import send_email, get_email_status
+from mailroom.delivery import send_with_retries, get_status_with_retries
 
 DATA_FILE = "data/subscribers.csv"
 OUTBOX_FOLDER = "outbox"
@@ -188,25 +190,35 @@ def run_send_one(words):
     # localhost can't be passed on to another computer.
     client = httpx.Client(trust_env=False)
     email = plan_email(issue, to, "there")  # no name for a test address: "Hi there"
-    result = send_email(client, address, key, email)
+    # One random label for this email. Every try carries the same one, so the
+    # server can tell a repeat from a new email.
+    idempotency_key = str(uuid.uuid4())
+    result = send_with_retries(client, time, address, key, email, idempotency_key)
     if result.status_code == 0:
         for problem in result.problems:
             print(problem)
-        print("Nothing sent.")
+        if result.maybe_sent:
+            print("The email may have been sent. Check before sending it again.")
+        else:
+            print("Nothing sent.")
         sys.exit(2)
 
     print(f"Status code: {result.status_code}")
     if result.problems:
         for problem in result.problems:
             print(problem)
+        if result.maybe_sent:
+            print("The email may have been sent. Check before sending it again.")
         sys.exit(1)
     print(f"Id: {result.email_id}")
 
-    status = get_email_status(client, address, key, result.email_id)
-    if not status:
+    found = get_status_with_retries(client, time, address, key, result.email_id)
+    if found.problems:
         print("The email was sent, but the server didn't give it back.")
+        for problem in found.problems:
+            print(problem)
         sys.exit(1)
-    print(f"Email status: {status}")
+    print(f"Email status: {found.status}")
     sys.exit(0)
 
 
