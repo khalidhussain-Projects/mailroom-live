@@ -55,3 +55,25 @@ Email status: delivered
 I got the 200 and the id right, but the status was `delivered`, not `bounced`.
 The practice server's code marks every email it accepts as delivered straight
 away (unless it's scheduled for later). It never looks at who the email is to.
+
+## When sending goes wrong (2026-12-24)
+
+**Question:** Which status code comes back for an email with no subject, for
+an id that does not exist, and when the server is switched off?
+
+**My prediction:**
+
+- No subject: starts with 4
+- An id that does not exist: starts with 4
+- Server switched off: starts with 5
+
+**What really happened:**
+
+- No subject: `422`, "Missing required field: subject". The server still had
+  4 emails, so nothing was sent.
+- An id that does not exist: `404`, "Email not found"
+- Server switched off: no status code at all. send-one crashed with
+  `httpx.ConnectError: [Errno 111] Connection refused`.
+
+I got the first two right, but not the third: a status code is written by the
+server, so a server that is off can't send one.

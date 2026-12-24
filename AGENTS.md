@@ -154,6 +154,25 @@ reflect the new ceiling.
   refuses any other address, and any recipient not at `@example.com` or
   `@resend.dev`. Never remove or go around these guards. Tests must not need
   the server: they use the `FakeServer` class in `test_mailroom.py`.
+- **Handle each status on purpose. Never retry a 4xx, except `429`.** Code
+  that talks to the email server decides what to do for each status code it
+  can get back, and prints what the server answered (e.g. `404`, "Email not
+  found"), instead of treating every failure the same:
+  - **2xx:** it worked. Carry on.
+  - **4xx** (e.g. `422` no subject, `404` unknown id): the request itself is
+    wrong, so the same one will fail again. Report it and stop.
+  - **`429`** (too many requests): the request is fine, but too fast. Wait as
+    long as the server's `Retry-After` header says, then try again.
+  - **5xx, or nobody answers:** the problem may pass. Wait, then try again,
+    waiting longer each time.
+  - **Always stop after a few tries**, then report the failure in one plain
+    sentence.
+  - **Never send the same email twice.** The server may have taken an email
+    even though its answer got lost, so every retry of a send must carry the
+    same `Idempotency-Key` header as the first try. No key, no retry.
+
+  Not built yet: retries, and catching the error when nobody answers, need
+  concepts to be taught first (see "not yet covered" above).
 - **What the Subscriber model accepts (learner's decisions).** An email
   is accepted only in the normal shape: an `@` and a dot after it, with no
   spaces (`maria.lopez@example.com` yes; `maria.lopez@example`,
