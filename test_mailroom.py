@@ -1,4 +1,5 @@
 
+import asyncio
 from datetime import date
 
 import httpx
@@ -16,7 +17,8 @@ from mailroom.subscribers_and_dates import (
 from mailroom.checks import check_subject
 from mailroom.issue import Issue, check_issue
 from mailroom.signups import import_signups, is_future_joining_date, check_signups, missing_columns
-from mailroom.sending import build_send_plan, plan_email
+from mailroom.sending import build_send_plan, plan_email, PlannedEmail, make_label
+from mailroom.send_many import send_one_by_one, send_at_once
 from mailroom.delivery import (
     send_email,
     get_email_status,
@@ -931,3 +933,161 @@ def test_asking_for_a_status_is_tried_again_after_a_500():
     server = ChangingServer([FakeReply(500, {}), FakeReply(200, {"status": "delivered"})])
     result = get_status_with_retries(server, FakeClock(), LOCAL, "re_practice", "abc")
     assert result.status == "delivered"
+
+
+# ---- Sending the whole plan: one by one, or a few at once ----
+
+
+class BusyServer:
+    # Stands in for the server when several emails are sent at once. It counts
+    # how many are being answered at the same moment, and answers the first
+    # emails slowest, so they finish in a different order than they started.
+    def __init__(self):
+        self.running = 0
+        self.most_running = 0
+        self.requests = []
+
+    async def post(self, url, headers, json):
+        self.requests.append({"url": url, "headers": headers, "json": json})
+        self.running = self.running + 1
+        self.most_running = max(self.most_running, self.running)
+        turns = 40 - len(self.requests)
+        while turns > 0:
+            await asyncio.sleep(0)  # let the other sends have a turn
+            turns = turns - 1
+        self.running = self.running - 1
+        return FakeReply(200, {"id": "id for " + json["to"][0]})
+
+
+class FailingAsyncServer:
+    # Gives the same reply to every email.
+    def __init__(self, status_code):
+        self.status_code = status_code
+        self.requests = []
+
+    async def post(self, url, headers, json):
+        self.requests.append({"url": url, "headers": headers, "json": json})
+        return FakeReply(self.status_code, {"message": "no"})
+
+
+class FakeAsyncClock:
+    # Like FakeClock, but for async code.
+    def __init__(self):
+        self.waits = []
+
+    async def sleep(self, seconds):
+        self.waits.append(seconds)
+
+
+def make_emails(count):
+    emails = []
+    for number in range(count):
+        emails.append(PlannedEmail(f"reader{number}@example.com", "Hello", "Hi"))
+    return emails
+
+
+def make_labels(emails):
+    labels = []
+    for email in emails:
+        labels.append("label for " + email.to)
+    return labels
+
+
+def run_at_once(server, clock, emails, latency, limit):
+    labels = make_labels(emails)
+    return asyncio.run(send_at_once(server, clock, LOCAL, "re_practice", emails, labels, latency, limit))
+
+
+def test_results_at_once_are_in_the_order_of_the_plan():
+    emails = make_emails(12)
+    results = run_at_once(BusyServer(), FakeAsyncClock(), emails, 0, 5)
+    ids = []
+    for result in results:
+        ids.append(result.email_id)
+    expected = []
+    for email in emails:
+        expected.append("id for " + email.to)
+    assert ids == expected
+
+
+def test_never_more_than_5_run_at_once():
+    server = BusyServer()
+    run_at_once(server, FakeAsyncClock(), make_emails(24), 0, 5)
+    assert server.most_running <= 5
+
+
+def test_at_once_really_does_run_5_together():
+    server = BusyServer()
+    run_at_once(server, FakeAsyncClock(), make_emails(24), 0, 5)
+    assert server.most_running == 5
+
+
+def test_at_once_sends_every_email_exactly_once():
+    server = BusyServer()
+    emails = make_emails(24)
+    run_at_once(server, FakeAsyncClock(), emails, 0, 5)
+    sent_to = []
+    for request in server.requests:
+        sent_to.append(request["json"]["to"][0])
+    wanted = []
+    for email in emails:
+        wanted.append(email.to)
+    assert sorted(sent_to) == sorted(wanted)
+
+
+def test_at_once_waits_the_latency_before_each_request():
+    clock = FakeAsyncClock()
+    run_at_once(BusyServer(), clock, make_emails(3), 0.3, 5)
+    assert clock.waits == [0.3, 0.3, 0.3]
+
+
+def test_at_once_never_sends_a_422_again():
+    server = FailingAsyncServer(422)
+    run_at_once(server, FakeAsyncClock(), make_emails(1), 0, 5)
+    assert len(server.requests) == 1
+
+
+def test_at_once_tries_a_500_3_times_with_the_same_label():
+    server = FailingAsyncServer(500)
+    run_at_once(server, FakeAsyncClock(), make_emails(1), 0, 5)
+    labels = []
+    for request in server.requests:
+        labels.append(request["headers"]["Idempotency-Key"])
+    assert labels == ["label for reader0@example.com"] * 3
+
+
+def test_at_once_refuses_a_gmail_address_without_asking_the_server():
+    server = BusyServer()
+    emails = [PlannedEmail("sara.ali@gmail.com", "Hello", "Hi")]
+    results = run_at_once(server, FakeAsyncClock(), emails, 0, 5)
+    assert server.requests == []
+    assert len(results[0].problems) == 1
+
+
+def test_one_by_one_sends_in_the_order_of_the_plan():
+    server = FakeServer(200, {"id": "abc"})
+    emails = make_emails(3)
+    send_one_by_one(server, FakeClock(), LOCAL, "re_practice", emails, make_labels(emails), 0)
+    sent_to = []
+    for request in server.requests:
+        sent_to.append(request["json"]["to"][0])
+    assert sent_to == ["reader0@example.com", "reader1@example.com", "reader2@example.com"]
+
+
+def test_one_by_one_waits_the_latency_before_each_request():
+    clock = FakeClock()
+    emails = make_emails(3)
+    send_one_by_one(FakeServer(200, {"id": "abc"}), clock, LOCAL, "re_practice", emails, make_labels(emails), 0.3)
+    assert clock.waits == [0.3, 0.3, 0.3]
+
+
+def test_the_same_issue_date_and_reader_always_get_the_same_label():
+    first = make_label(date(2026, 12, 7), "issue-01.md", "maria.lopez@example.com")
+    second = make_label(date(2026, 12, 7), "issue-01.md", "maria.lopez@example.com")
+    assert first == second
+
+
+def test_another_run_date_gets_a_different_label():
+    first = make_label(date(2026, 12, 7), "issue-01.md", "maria.lopez@example.com")
+    second = make_label(date(2026, 12, 14), "issue-01.md", "maria.lopez@example.com")
+    assert first != second

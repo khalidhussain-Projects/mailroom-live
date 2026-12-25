@@ -47,3 +47,10 @@ def build_send_plan(issue, subscribers, run_date):
     for subscriber in subscribers:
         entries.append(plan_email(issue, subscriber.email, subscriber.first_name))
     return SendPlan(run_date, entries)
+
+
+def make_label(run_date, issue_name, to):
+    # The label (Idempotency-Key) for one email of a plan. The same date, issue
+    # and reader always give the same label, so running the same send twice
+    # doesn't send anyone a second email.
+    return f"{run_date.isoformat()}/{issue_name}/{to}"

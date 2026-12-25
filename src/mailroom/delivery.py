@@ -82,32 +82,34 @@ def seconds_to_wait(tries, retry_after):
     return 2 ** (tries - 1)
 
 
-def send_email(client, address, key, email, idempotency_key=""):
-    # The guards run in here, so no command can send without them.
-    refusals = find_refusals(address, email.to)
-    if refusals:
-        return SendResult(0, "", refusals, False, "")
+def next_wait(result, tries):
+    # How many seconds to wait before trying again. None means: stop trying.
+    if tries >= MAX_TRIES or not is_worth_retrying(result.status_code):
+        return None
+    wait = seconds_to_wait(tries, result.retry_after)
+    if wait > MAX_WAIT:
+        return None
+    return wait
 
+
+def build_headers(key, idempotency_key):
     headers = {"Authorization": "Bearer " + key}
     if idempotency_key:
         headers["Idempotency-Key"] = idempotency_key
+    return headers
 
-    try:
-        reply = client.post(
-            address + "/emails",
-            headers=headers,
-            json={
-                "from": SENDER,
-                "to": [email.to],
-                "subject": email.subject,
-                "text": email.text,
-            },
-        )
-    except httpx.ConnectError:
-        return SendResult(0, "", [describe_no_answer(address)], False, "")
-    except httpx.TransportError:
-        return SendResult(0, "", [describe_lost_answer(address)], True, "")
 
+def build_body(email):
+    return {
+        "from": SENDER,
+        "to": [email.to],
+        "subject": email.subject,
+        "text": email.text,
+    }
+
+
+def read_send_reply(reply):
+    # Turn the server's answer to a send into a SendResult.
     if reply.status_code != 200:
         # A 5xx can happen after the server has already taken the email.
         maybe_sent = reply.status_code >= 500
@@ -115,24 +117,88 @@ def send_email(client, address, key, email, idempotency_key=""):
     return SendResult(reply.status_code, reply.json()["id"], [], False, "")
 
 
-def send_with_retries(client, clock, address, key, email, idempotency_key):
+def send_email(client, address, key, email, idempotency_key=""):
+    # The guards run in here, so no command can send without them.
+    refusals = find_refusals(address, email.to)
+    if refusals:
+        return SendResult(0, "", refusals, False, "")
+    try:
+        reply = client.post(
+            address + "/emails",
+            headers=build_headers(key, idempotency_key),
+            json=build_body(email),
+        )
+    except httpx.ConnectError:
+        return SendResult(0, "", [describe_no_answer(address)], False, "")
+    except httpx.TransportError:
+        return SendResult(0, "", [describe_lost_answer(address)], True, "")
+    return read_send_reply(reply)
+
+
+def send_with_retries(client, clock, address, key, email, idempotency_key, latency=0):
     # clock is the time module, passed in so that tests don't really wait.
-    # Without an idempotency key a retry could send the email twice, so: one try.
+    # latency is an extra wait before each request, to pretend the server is slow.
+    if latency:
+        clock.sleep(latency)
     result = send_email(client, address, key, email, idempotency_key)
+    # Without an idempotency key a retry could send the email twice, so: one try.
     if find_refusals(address, email.to) or not idempotency_key:
         return result
 
     tries = 1
     maybe_sent = result.maybe_sent
-    while is_worth_retrying(result.status_code) and tries < MAX_TRIES:
-        wait = seconds_to_wait(tries, result.retry_after)
-        if wait > MAX_WAIT:
-            break
-        clock.sleep(wait)
+    wait = next_wait(result, tries)
+    while wait is not None:
+        clock.sleep(wait + latency)
         result = send_email(client, address, key, email, idempotency_key)
         tries = tries + 1
         # If any failed try may have arrived, the whole send may have arrived.
         maybe_sent = maybe_sent or result.maybe_sent
+        wait = next_wait(result, tries)
+
+    if result.problems:
+        result.maybe_sent = maybe_sent
+    return result
+
+
+# The two functions below are the async twins of the two above: the same steps,
+# with await at each wait, so other sends can carry on meanwhile.
+
+
+async def send_email_async(client, address, key, email, idempotency_key=""):
+    refusals = find_refusals(address, email.to)
+    if refusals:
+        return SendResult(0, "", refusals, False, "")
+    try:
+        reply = await client.post(
+            address + "/emails",
+            headers=build_headers(key, idempotency_key),
+            json=build_body(email),
+        )
+    except httpx.ConnectError:
+        return SendResult(0, "", [describe_no_answer(address)], False, "")
+    except httpx.TransportError:
+        return SendResult(0, "", [describe_lost_answer(address)], True, "")
+    return read_send_reply(reply)
+
+
+async def send_with_retries_async(client, clock, address, key, email, idempotency_key, latency=0):
+    # Here clock is the asyncio module: its sleep lets other sends carry on.
+    if latency:
+        await clock.sleep(latency)
+    result = await send_email_async(client, address, key, email, idempotency_key)
+    if find_refusals(address, email.to) or not idempotency_key:
+        return result
+
+    tries = 1
+    maybe_sent = result.maybe_sent
+    wait = next_wait(result, tries)
+    while wait is not None:
+        await clock.sleep(wait + latency)
+        result = await send_email_async(client, address, key, email, idempotency_key)
+        tries = tries + 1
+        maybe_sent = maybe_sent or result.maybe_sent
+        wait = next_wait(result, tries)
 
     if result.problems:
         result.maybe_sent = maybe_sent
@@ -169,11 +235,10 @@ def get_status_with_retries(client, clock, address, key, email_id):
         return result
 
     tries = 1
-    while is_worth_retrying(result.status_code) and tries < MAX_TRIES:
-        wait = seconds_to_wait(tries, result.retry_after)
-        if wait > MAX_WAIT:
-            break
+    wait = next_wait(result, tries)
+    while wait is not None:
         clock.sleep(wait)
         result = get_email_status(client, address, key, email_id)
         tries = tries + 1
+        wait = next_wait(result, tries)
     return result

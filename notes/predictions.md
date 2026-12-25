@@ -77,3 +77,43 @@ an id that does not exist, and when the server is switched off?
 
 I got the first two right, but not the third: a status code is written by the
 server, so a server that is off can't send one.
+
+## Switching the server on while Mailroom is retrying (2026-12-24)
+
+**Question:** The server is off when I run send-one, and comes on 2 seconds
+later. What will Mailroom print, and how many emails will the server have from
+that run?
+
+**My prediction:**
+
+- It prints: delivered
+- Emails on the server: 1
+
+**What really happened:**
+
+- It printed status code 200, an id, and email status `delivered`
+- Emails on the server: 1
+
+I got both right. (Run against a small pretend server that started 2 seconds
+late.) The tries were at about 0, 1 and 3 seconds: the first two found nobody
+there, and the third one worked.
+
+## Sending the whole plan: one by one, or 5 at once (2026-12-25)
+
+**Question:** There are 24 emails, and each waits 0.3 seconds. How long does
+the send take one by one, and how long with --at-once 5?
+
+**My prediction:**
+
+- One by one: 7.2 seconds
+- At most 5 at once: 5 seconds
+
+**What really happened:**
+
+- One by one: 8.0 seconds (24 x 0.3 = 7.2 of waiting, plus the requests)
+- At most 5 at once: 3.6 seconds (5 groups x 0.3 = 1.5 of waiting, plus about
+  2 seconds of starting up)
+
+The first was close, the second too high: 5 is how many go together, not how
+many seconds. Then I predicted --at-once 12 correctly: 2 groups, 0.6 seconds
+of waiting (worked out, not run).

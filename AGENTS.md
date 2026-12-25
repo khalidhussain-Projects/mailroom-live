@@ -13,8 +13,9 @@ fundamentals in Python, one concept at a time.
 
 ## Current concept level — IMPORTANT, read before writing any code
 
-The learner has completed **Chapter 13 and Chapter 14 up to 14.7**
-(14.1–14.7 include writing files and JSON), plus **reading `sys.argv` command-line arguments** (introduced
+The learner has completed **Chapter 13 and Chapter 14 up to 14.8**
+(modules, types, classes, data models and schemas, errors as design, JSON
+and REST APIs, async and await), plus **reading `sys.argv` command-line arguments** (introduced
 ad hoc to build the `subscribers` command — not a numbered lesson in the
 course, but taught in plain terms before use). Any code written in this
 repo, by a human or an AI assistant, **must only use concepts covered
@@ -52,13 +53,14 @@ Allowed so far:
   is built, and `@field_validator` for a custom check on one field (e.g.
   `Signup` in `signups.py`). Added with `uv add pydantic`. Pydantic and
   httpx are the only third-party packages allowed so far.
-- try/except (started, narrowly — taught in plain terms before use): `try:`
+- try/except (14.6): `try:`
   runs some code; if it raises an error partway through, Python jumps to
   the matching `except SomeError:` instead of crashing, and carries on from
-  there. Allowed only to catch Pydantic's `ValidationError` when a row
+  there. Used to catch Pydantic's `ValidationError` when a row
   fails the `Signup` model, so the bad row can be reported instead of
   crashing the program — and httpx's `ConnectError` / `TransportError` when
-  the email server doesn't answer. Not general error handling yet.
+  the email server doesn't answer. Since 14.6, other errors may be caught
+  too, but only by name and on purpose, never with a bare `except:`.
 - Waiting and random labels (taught in plain terms before use):
   `time.sleep(seconds)` and `uuid.uuid4()`. Only `commands.py` imports them;
   the clock is passed in to `delivery.py`, so tests never really wait.
@@ -69,14 +71,20 @@ Allowed so far:
 - Web requests with httpx (started, narrowly — taught in plain terms before
   use): `client.post(...)` and `client.get(...)`, status codes, `.json()` on
   a reply, and a Bearer header. Only for the email server.
+- Async and await (14.8): `async def`, `await`, `asyncio.run(main())`,
+  `asyncio.gather(...)` to let several waits overlap, and
+  `async with asyncio.timeout(seconds)` for a time limit. Run slow calls at
+  the same time only when none needs another's answer, give every network
+  call a deadline, and check that every async call is awaited. Used by
+  `send --at-once`.
+- A semaphore (taught in plain terms before use): `asyncio.Semaphore(n)` is a
+  gate with `n` passes; `async with gate:` takes one and gives it back.
 - Environment variables: `os.environ.get(name, default)`. Only `commands.py`
   reads them.
 
 Explicitly **not yet covered — do not use until the learner has done the
 corresponding lesson**:
-- try/except for anything other than Pydantic's `ValidationError` and
-  httpx's `ConnectError` / `TransportError` (see above) — 13.10 is about *reading* errors/tracebacks, not handling
-  them generally yet
+- SDK-shaped code (14.9) and anything after it
 - Third-party packages other than Pydantic and httpx (see above)
 
 As the learner progresses through later lessons, update this section to
@@ -177,6 +185,13 @@ reflect the new ceiling.
 
   Built in `delivery.py`: 3 tries at most, waiting 1 then 2 seconds; a
   `Retry-After` longer than 60 seconds is reported, not waited for.
+- **Send with a limit on how many at once.** Never start the whole list
+  together: every group of overlapping sends goes through an
+  `asyncio.Semaphore` (`send_at_once` in `send_many.py`), and a send keeps its
+  pass until it's completely done, retries included. The results come back in
+  the plan's order, whichever send finishes first. Each email of a plan has
+  the label `run date/issue file/address` (`make_label`), so running the same
+  send again doesn't send anyone a second email.
 - **What the Subscriber model accepts (learner's decisions).** An email
   is accepted only in the normal shape: an `@` and a dot after it, with no
   spaces (`maria.lopez@example.com` yes; `maria.lopez@example`,
@@ -230,7 +245,10 @@ mailroom/                (a.k.a. mailroom-live project root)
 │       │                             #   subscriber; no entries if the check fails
 │       ├── delivery.py               # send_email (guards first, then POST /emails) and
 │       │                             #   get_email_status (GET the email back by its id): one
-│       │                             #   try each; the ..._with_retries versions try again
+│       │                             #   try each; the ..._with_retries versions try again,
+│       │                             #   and the ..._async versions are for sending at once
+│       ├── send_many.py              # sends a whole plan: send_one_by_one, and send_at_once
+│       │                             #   (asyncio, never more than a limit at the same time)
 │       ├── signups.py                # the Signup Pydantic model (validates one row from
 │       │                             #   outside) and import_signups: builds a SignupResult
 │       │                             #   (accepted/rejected + reason) for every row
@@ -241,8 +259,11 @@ mailroom/                (a.k.a. mailroom-live project root)
 │                                     #   uv run mailroom import <signups file> [--run-date YYYY-MM-DD]
 │                                     #     (prints each row as accepted or rejected, with the reason)
 │                                     #   uv run mailroom send <issue file> --dry-run [--run-date YYYY-MM-DD]
-│                                     #     (checks the issue, then writes outbox/plan.json;
-│                                     #     without --dry-run it stops with exit 2)
+│                                     #     (checks the issue, then writes outbox/plan.json)
+│                                     #   uv run mailroom send <issue file> [--run-date YYYY-MM-DD]
+│                                     #     [--latency SECONDS] [--at-once N]
+│                                     #     (sends the whole plan to the practice server, one by one
+│                                     #     or at most N at once, and prints the time it took)
 │                                     #   uv run mailroom send-one <issue file> --to <address>
 │                                     #     (sends one email to the practice server, prints the
 │                                     #     status code, the id, and the email's status)
