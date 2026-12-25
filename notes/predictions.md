@@ -117,3 +117,24 @@ the send take one by one, and how long with --at-once 5?
 The first was close, the second too high: 5 is how many go together, not how
 many seconds. Then I predicted --at-once 12 correctly: 2 groups, 0.6 seconds
 of waiting (worked out, not run).
+
+## When the server does not answer the SDK (2026-12-25)
+
+**Question:** If the server does not answer, will the SDK (Resend's own Python
+package) try again? How long will it wait?
+
+**My prediction:**
+
+- Tries again: yes, 1 time
+- How long it waits: 3 seconds
+
+**What really happened:**
+
+(Resend's Python package 2.61.2, against pretend servers on my own computer.)
+
+- Tries again: no. It asked once, and never again.
+- Server off: it gave up straight away, "Connection refused".
+- Server on but silent: it waited 30 seconds, then "Read timed out".
+
+Both were different from my prediction. The SDK leaves trying again to me, and
+its 30 seconds is much longer than the 5 I use in Mailroom's send.

@@ -13,9 +13,9 @@ fundamentals in Python, one concept at a time.
 
 ## Current concept level — IMPORTANT, read before writing any code
 
-The learner has completed **Chapter 13 and Chapter 14 up to 14.8**
+The learner has completed **Chapter 13 and Chapter 14 up to 14.9**
 (modules, types, classes, data models and schemas, errors as design, JSON
-and REST APIs, async and await), plus **reading `sys.argv` command-line arguments** (introduced
+and REST APIs, async and await, reading SDK-shaped code), plus **reading `sys.argv` command-line arguments** (introduced
 ad hoc to build the `subscribers` command — not a numbered lesson in the
 course, but taught in plain terms before use). Any code written in this
 repo, by a human or an AI assistant, **must only use concepts covered
@@ -51,8 +51,8 @@ Allowed so far:
 - Pydantic (started, ahead of the course's own pace — taught in plain terms
   before use): a `BaseModel` class whose fields are checked the moment one
   is built, and `@field_validator` for a custom check on one field (e.g.
-  `Signup` in `signups.py`). Added with `uv add pydantic`. Pydantic and
-  httpx are the only third-party packages allowed so far.
+  `Signup` in `signups.py`). Added with `uv add pydantic`. Pydantic,
+  httpx and resend are the only third-party packages allowed so far.
 - try/except (14.6): `try:`
   runs some code; if it raises an error partway through, Python jumps to
   the matching `except SomeError:` instead of crashing, and carries on from
@@ -79,13 +79,28 @@ Allowed so far:
   `send --at-once`.
 - A semaphore (taught in plain terms before use): `asyncio.Semaphore(n)` is a
   gate with `n` passes; `async with gate:` takes one and gives it back.
+- Reading SDK-shaped code (14.9). The lesson teaches recognising these shapes
+  and saying what each does, so explain one in plain terms before writing a
+  new one here:
+  - client class: one object every call goes through (`httpx.AsyncClient`)
+  - async method: makes one request, and you `await` the answer
+  - generator: `yield` hands out results one at a time, read with `for` or
+    `async for`
+  - context manager: `with` / `async with` closes what it opened, even after
+    an error
+  - wrapper: adds a step around a call, such as a retry; in Python often a
+    decorator, a line starting with `@` above a function
+
+  For any SDK, ask: does it check the shape of each answer, which status codes
+  does it retry and how many times, does every call have a deadline, and does
+  it close what it opens? Whatever it doesn't do, our code must do.
 - Environment variables: `os.environ.get(name, default)`. Only `commands.py`
   reads them.
 
 Explicitly **not yet covered — do not use until the learner has done the
 corresponding lesson**:
-- SDK-shaped code (14.9) and anything after it
-- Third-party packages other than Pydantic and httpx (see above)
+- Lesson 14.10 and anything after it
+- Third-party packages other than Pydantic, httpx and resend (see above)
 
 As the learner progresses through later lessons, update this section to
 reflect the new ceiling.
@@ -192,6 +207,11 @@ reflect the new ceiling.
   the plan's order, whichever send finishes first. Each email of a plan has
   the label `run date/issue file/address` (`make_label`), so running the same
   send again doesn't send anyone a second email.
+- **Resend's own package only through `send_email_with_sdk`.** If nobody sets
+  its address, the `resend` package talks to the real Resend. So only
+  `delivery_sdk.py` calls it, after the same two guards, and it always sets
+  the address. The package never retries and waits 30 seconds unless told
+  otherwise, so we give it `timeout=5` and use our own `send_with_retries`.
 - **What the Subscriber model accepts (learner's decisions).** An email
   is accepted only in the normal shape: an `@` and a dot after it, with no
   spaces (`maria.lopez@example.com` yes; `maria.lopez@example`,
@@ -247,6 +267,8 @@ mailroom/                (a.k.a. mailroom-live project root)
 │       │                             #   get_email_status (GET the email back by its id): one
 │       │                             #   try each; the ..._with_retries versions try again,
 │       │                             #   and the ..._async versions are for sending at once
+│       ├── delivery_sdk.py           # send_email_with_sdk: the same one-try send, made by
+│       │                             #   Resend's own package
 │       ├── send_many.py              # sends a whole plan: send_one_by_one, and send_at_once
 │       │                             #   (asyncio, never more than a limit at the same time)
 │       ├── signups.py                # the Signup Pydantic model (validates one row from
@@ -264,7 +286,7 @@ mailroom/                (a.k.a. mailroom-live project root)
 │                                     #     [--latency SECONDS] [--at-once N]
 │                                     #     (sends the whole plan to the practice server, one by one
 │                                     #     or at most N at once, and prints the time it took)
-│                                     #   uv run mailroom send-one <issue file> --to <address>
+│                                     #   uv run mailroom send-one <issue file> --to <address> [--sdk]
 │                                     #     (sends one email to the practice server, prints the
 │                                     #     status code, the id, and the email's status)
 ├── test_mailroom.py    # pytest tests, one per behavior (run: uv run pytest)

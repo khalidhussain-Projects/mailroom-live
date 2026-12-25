@@ -135,12 +135,13 @@ def send_email(client, address, key, email, idempotency_key=""):
     return read_send_reply(reply)
 
 
-def send_with_retries(client, clock, address, key, email, idempotency_key, latency=0):
+def send_with_retries(client, clock, address, key, email, idempotency_key, latency=0, send=send_email):
+    # send is the function that does one try: our own, or the SDK's twin of it.
     # clock is the time module, passed in so that tests don't really wait.
     # latency is an extra wait before each request, to pretend the server is slow.
     if latency:
         clock.sleep(latency)
-    result = send_email(client, address, key, email, idempotency_key)
+    result = send(client, address, key, email, idempotency_key)
     # Without an idempotency key a retry could send the email twice, so: one try.
     if find_refusals(address, email.to) or not idempotency_key:
         return result
@@ -150,7 +151,7 @@ def send_with_retries(client, clock, address, key, email, idempotency_key, laten
     wait = next_wait(result, tries)
     while wait is not None:
         clock.sleep(wait + latency)
-        result = send_email(client, address, key, email, idempotency_key)
+        result = send(client, address, key, email, idempotency_key)
         tries = tries + 1
         # If any failed try may have arrived, the whole send may have arrived.
         maybe_sent = maybe_sent or result.maybe_sent

@@ -1,5 +1,6 @@
 
 import asyncio
+import json
 from datetime import date
 
 import httpx
@@ -18,6 +19,7 @@ from mailroom.checks import check_subject
 from mailroom.issue import Issue, check_issue
 from mailroom.signups import import_signups, is_future_joining_date, check_signups, missing_columns
 from mailroom.sending import build_send_plan, plan_email, PlannedEmail, make_label
+from mailroom.delivery_sdk import send_email_with_sdk
 from mailroom.send_many import send_one_by_one, send_at_once
 from mailroom.delivery import (
     send_email,
@@ -1091,3 +1093,93 @@ def test_another_run_date_gets_a_different_label():
     first = make_label(date(2026, 12, 7), "issue-01.md", "maria.lopez@example.com")
     second = make_label(date(2026, 12, 14), "issue-01.md", "maria.lopez@example.com")
     assert first != second
+
+
+# ---- The same send, with Resend's own package ----
+
+
+class FakeSdkClient:
+    # Stands in for the part of the resend package that talks to the server.
+    # It gives back what the package expects: body, status code, headers.
+    def __init__(self, status_code, data, headers={}):
+        self.status_code = status_code
+        self.body = json.dumps(data).encode()
+        self.headers = {"content-type": "application/json"} | headers
+        self.requests = []
+
+    def request(self, method, url, headers, json):
+        self.requests.append({"url": url, "headers": headers, "json": json})
+        return self.body, self.status_code, self.headers
+
+
+class SilentSdkClient:
+    # The package's own client raises a RuntimeError when nobody answers.
+    def request(self, method, url, headers, json):
+        raise RuntimeError("Request failed: Read timed out.")
+
+
+def send_issue_01_with_sdk(client, address, to):
+    return send_email_with_sdk(client, address, "re_practice", issue_01_email(to), "label-1")
+
+
+def test_sdk_sends_the_same_email_to_the_same_address_as_our_own_send():
+    ours = FakeServer(200, {"id": "abc"})
+    send_email(ours, LOCAL, "re_practice", issue_01_email("delivered@resend.dev"), "label-1")
+    sdk = FakeSdkClient(200, {"id": "abc"})
+    send_issue_01_with_sdk(sdk, LOCAL, "delivered@resend.dev")
+    assert sdk.requests[0]["url"] == ours.requests[0]["url"]
+    assert sdk.requests[0]["json"] == ours.requests[0]["json"]
+
+
+def test_sdk_carries_the_idempotency_key():
+    client = FakeSdkClient(200, {"id": "abc"})
+    send_issue_01_with_sdk(client, LOCAL, "delivered@resend.dev")
+    assert client.requests[0]["headers"]["Idempotency-Key"] == "label-1"
+
+
+def test_sdk_gives_back_the_id_of_a_good_email():
+    result = send_issue_01_with_sdk(FakeSdkClient(200, {"id": "abc"}), LOCAL, "delivered@resend.dev")
+    assert result.status_code == 200
+    assert result.email_id == "abc"
+
+
+def test_sdk_never_contacts_the_real_resend():
+    client = FakeSdkClient(200, {"id": "abc"})
+    result = send_issue_01_with_sdk(client, "https://api.resend.com", "delivered@resend.dev")
+    assert client.requests == []
+    assert len(result.problems) == 1
+
+
+def test_sdk_never_sends_to_a_gmail_address():
+    client = FakeSdkClient(200, {"id": "abc"})
+    result = send_issue_01_with_sdk(client, LOCAL, "sara.ali@gmail.com")
+    assert client.requests == []
+    assert len(result.problems) == 1
+
+
+def test_sdk_reports_a_422_with_the_servers_reason():
+    data = {"statusCode": 422, "name": "validation_error", "message": "Missing required field: subject"}
+    result = send_issue_01_with_sdk(FakeSdkClient(422, data), LOCAL, "delivered@resend.dev")
+    assert result.status_code == 422
+    assert result.problems == ["Missing required field: subject"]
+    assert result.maybe_sent == False
+
+
+def test_sdk_reads_how_long_a_429_asks_us_to_wait():
+    data = {"statusCode": 429, "name": "rate_limit_exceeded", "message": "Too many requests"}
+    result = send_issue_01_with_sdk(FakeSdkClient(429, data, {"retry-after": "7"}), LOCAL, "delivered@resend.dev")
+    assert result.status_code == 429
+    assert result.retry_after == "7"
+
+
+def test_sdk_getting_no_answer_is_not_mistaken_for_a_500():
+    result = send_issue_01_with_sdk(SilentSdkClient(), LOCAL, "delivered@resend.dev")
+    assert result.status_code == 0
+    assert result.maybe_sent == True
+
+
+def test_sdk_sends_are_tried_again_by_our_own_retries():
+    client = FakeSdkClient(500, {"statusCode": 500, "name": "application_error", "message": "broken"})
+    email = issue_01_email("delivered@resend.dev")
+    send_with_retries(client, FakeClock(), LOCAL, "re_practice", email, "label-1", send=send_email_with_sdk)
+    assert len(client.requests) == 3

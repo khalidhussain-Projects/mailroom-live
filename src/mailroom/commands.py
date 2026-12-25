@@ -7,6 +7,7 @@ import uuid
 from datetime import date, timedelta
 
 import httpx
+import resend
 
 from mailroom.subscribers_and_dates import (
     parse_subscribers,
@@ -20,7 +21,8 @@ from mailroom.subscribers_and_dates import (
 from mailroom.issue import Issue, check_issue
 from mailroom.signups import check_signups, missing_columns
 from mailroom.sending import build_send_plan, plan_email, make_label
-from mailroom.delivery import send_with_retries, get_status_with_retries, is_local_address
+from mailroom.delivery import send_email, send_with_retries, get_status_with_retries, is_local_address
+from mailroom.delivery_sdk import send_email_with_sdk
 from mailroom.send_many import send_one_by_one, send_at_once
 
 DATA_FILE = "data/subscribers.csv"
@@ -251,7 +253,7 @@ def run_send_one(words):
     # uv run mailroom send-one issues/issue-01.md --to delivered@resend.dev
     to = get_option(words, "--to")
     if len(words) < 2 or not to:
-        print("Usage: uv run mailroom send-one <issue file> --to <email address>")
+        print("Usage: uv run mailroom send-one <issue file> --to <email address> [--sdk]")
         sys.exit(1)
 
     path = words[1]
@@ -278,7 +280,12 @@ def run_send_one(words):
     # One random label for this email. Every try carries the same one, so the
     # server can tell a repeat from a new email.
     idempotency_key = str(uuid.uuid4())
-    result = send_with_retries(client, time, address, key, email, idempotency_key)
+    if "--sdk" in words:
+        # The same send, made by Resend's own package. Its limit is normally 30 seconds.
+        sdk_client = resend.RequestsClient(timeout=5)
+        result = send_with_retries(sdk_client, time, address, key, email, idempotency_key, send=send_email_with_sdk)
+    else:
+        result = send_with_retries(client, time, address, key, email, idempotency_key, send=send_email)
     if result.status_code == 0:
         for problem in result.problems:
             print(problem)
