@@ -26,6 +26,7 @@ from mailroom.delivery import (
     get_email_status,
     is_local_address,
     is_safe_recipient,
+    find_refusals,
     send_with_retries,
     get_status_with_retries,
 )
@@ -420,6 +421,7 @@ def signup_result_for(first_name):
     for result in import_signups(content, date(2026, 12, 21)):
         if result.first_name == first_name:
             return result
+    raise AssertionError(f"{first_name} is not in {SIGNUPS_FILE}")
 
 
 def test_maria_with_every_field_filled_in_is_accepted():
@@ -541,6 +543,7 @@ def problem_for_line(line):
     for problem in signup_report().problems:
         if problem.line == line:
             return problem
+    raise AssertionError(f"no problem was reported on line {line}")
 
 
 def test_new_signups_file_gives_2_good_subscribers():
@@ -1183,3 +1186,77 @@ def test_sdk_sends_are_tried_again_by_our_own_retries():
     email = issue_01_email("delivered@resend.dev")
     send_with_retries(client, FakeClock(), LOCAL, "re_practice", email, "label-1", send=send_email_with_sdk)
     assert len(client.requests) == 3
+
+
+def test_sdk_sends_the_whole_plan_in_order_one_email_each():
+    client = FakeSdkClient(200, {"id": "abc"})
+    emails = make_emails(3)
+    send_one_by_one(client, FakeClock(), LOCAL, "re_practice", emails, make_labels(emails), 0, send=send_email_with_sdk)
+    sent_to = []
+    for request in client.requests:
+        sent_to.append(request["json"]["to"][0])
+    assert sent_to == ["reader0@example.com", "reader1@example.com", "reader2@example.com"]
+
+
+def test_sdk_gives_each_email_of_the_plan_its_own_label():
+    client = FakeSdkClient(200, {"id": "abc"})
+    emails = make_emails(2)
+    send_one_by_one(client, FakeClock(), LOCAL, "re_practice", emails, make_labels(emails), 0, send=send_email_with_sdk)
+    labels = []
+    for request in client.requests:
+        labels.append(request["headers"]["Idempotency-Key"])
+    assert labels == ["label for reader0@example.com", "label for reader1@example.com"]
+
+
+# ---- Real sending: send-one --real, to one approved address only ----
+
+REAL = "https://api.resend.com"
+APPROVED = "owner@gmail.com"  # a made-up inbox: never put a real one in the code
+
+
+def test_real_sending_to_the_approved_address_is_allowed():
+    assert find_refusals(REAL, APPROVED, approved=APPROVED) == []
+
+
+def test_real_sending_to_any_other_address_is_refused():
+    assert len(find_refusals(REAL, "someone.else@gmail.com", approved=APPROVED)) == 1
+
+
+def test_real_sending_to_a_subscriber_is_refused():
+    assert len(find_refusals(REAL, "maria.lopez@example.com", approved=APPROVED)) == 1
+
+
+def test_real_sending_to_any_other_server_is_refused():
+    assert len(find_refusals("https://api.resend.com.evil.com", APPROVED, approved=APPROVED)) == 1
+
+
+def test_approving_two_addresses_at_once_is_refused():
+    both = "owner@gmail.com,someone.else@gmail.com"
+    assert len(find_refusals(REAL, both, approved=both)) == 1
+
+
+def test_the_approved_address_is_still_refused_without_real():
+    assert len(find_refusals(LOCAL, APPROVED)) == 1
+
+
+def test_a_real_send_goes_out_once_with_our_own_code():
+    server = FakeServer(200, {"id": "abc"})
+    email = issue_01_email(APPROVED)
+    send_with_retries(server, FakeClock(), REAL, "a-key", email, "label-1", approved=APPROVED)
+    assert len(server.requests) == 1
+    assert server.requests[0]["url"] == "https://api.resend.com/emails"
+
+
+def test_a_real_send_goes_out_once_with_the_sdk():
+    client = FakeSdkClient(200, {"id": "abc"})
+    email = issue_01_email(APPROVED)
+    send_with_retries(client, FakeClock(), REAL, "a-key", email, "label-1", send=send_email_with_sdk, approved=APPROVED)
+    assert len(client.requests) == 1
+    assert client.requests[0]["url"] == "https://api.resend.com/emails"
+
+
+def test_a_real_send_to_someone_else_never_reaches_the_server():
+    client = FakeSdkClient(200, {"id": "abc"})
+    email = issue_01_email("someone.else@gmail.com")
+    send_with_retries(client, FakeClock(), REAL, "a-key", email, "label-1", send=send_email_with_sdk, approved=APPROVED)
+    assert client.requests == []

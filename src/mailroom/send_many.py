@@ -1,13 +1,14 @@
 import asyncio
 
-from mailroom.delivery import send_with_retries, send_with_retries_async
+from mailroom.delivery import send_email, send_with_retries, send_with_retries_async
 
 
-def send_one_by_one(client, clock, address, key, emails, labels, latency):
+def send_one_by_one(client, clock, address, key, emails, labels, latency, send=send_email):
+    # send does one try: our own send_email, or the SDK's twin of it.
     # labels[0] belongs to emails[0], and so on. The waits add up.
     results = []
     for email, label in zip(emails, labels):
-        results.append(send_with_retries(client, clock, address, key, email, label, latency))
+        results.append(send_with_retries(client, clock, address, key, email, label, latency, send=send))
     return results
 
 

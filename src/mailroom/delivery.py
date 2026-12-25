@@ -5,6 +5,7 @@ import httpx
 # The only places a test email may go.
 SAFE_ENDINGS = ["@example.com", "@resend.dev"]
 SENDER = "onboarding@resend.dev"
+REAL_ADDRESS = "https://api.resend.com"  # only for send-one --real
 
 MAX_TRIES = 3   # the first try, and then two more
 MAX_WAIT = 60   # seconds; if the server asks for longer, stop and report it
@@ -36,9 +37,13 @@ def is_local_address(address):
     return address[:len(start)] == start and address[len(start):].isdigit()
 
 
-def is_safe_recipient(to):
+def is_one_address(to):
     # Exactly one address: one @, and no spaces or commas to hide a second one.
-    if to.count("@") != 1 or " " in to or "," in to:
+    return to.count("@") == 1 and " " not in to and "," not in to
+
+
+def is_safe_recipient(to):
+    if not is_one_address(to):
         return False
     for ending in SAFE_ENDINGS:
         if to.endswith(ending) and to != ending:
@@ -46,9 +51,17 @@ def is_safe_recipient(to):
     return False
 
 
-def find_refusals(address, to):
+def find_refusals(address, to, approved=""):
     # The two guards. [] means it's fine to send.
     refusals = []
+    if approved:
+        # A real send: only to Resend itself, and only to the one approved address.
+        if address != REAL_ADDRESS:
+            refusals.append(f"Refused: a real send only goes to {REAL_ADDRESS}.")
+        if to != approved or not is_one_address(to):
+            refusals.append(f"Refused: {to} is not the one approved address.")
+        return refusals
+
     if not is_local_address(address):
         refusals.append(f"Refused: {address} is not localhost.")
     if not is_safe_recipient(to):
@@ -117,9 +130,9 @@ def read_send_reply(reply):
     return SendResult(reply.status_code, reply.json()["id"], [], False, "")
 
 
-def send_email(client, address, key, email, idempotency_key=""):
+def send_email(client, address, key, email, idempotency_key="", approved=""):
     # The guards run in here, so no command can send without them.
-    refusals = find_refusals(address, email.to)
+    refusals = find_refusals(address, email.to, approved)
     if refusals:
         return SendResult(0, "", refusals, False, "")
     try:
@@ -135,15 +148,16 @@ def send_email(client, address, key, email, idempotency_key=""):
     return read_send_reply(reply)
 
 
-def send_with_retries(client, clock, address, key, email, idempotency_key, latency=0, send=send_email):
+def send_with_retries(client, clock, address, key, email, idempotency_key, latency=0, send=send_email, approved=""):
+    # approved is only for send-one --real: the one real address it may send to.
     # send is the function that does one try: our own, or the SDK's twin of it.
     # clock is the time module, passed in so that tests don't really wait.
     # latency is an extra wait before each request, to pretend the server is slow.
     if latency:
         clock.sleep(latency)
-    result = send(client, address, key, email, idempotency_key)
+    result = send(client, address, key, email, idempotency_key, approved)
     # Without an idempotency key a retry could send the email twice, so: one try.
-    if find_refusals(address, email.to) or not idempotency_key:
+    if find_refusals(address, email.to, approved) or not idempotency_key:
         return result
 
     tries = 1
@@ -151,7 +165,7 @@ def send_with_retries(client, clock, address, key, email, idempotency_key, laten
     wait = next_wait(result, tries)
     while wait is not None:
         clock.sleep(wait + latency)
-        result = send(client, address, key, email, idempotency_key)
+        result = send(client, address, key, email, idempotency_key, approved)
         tries = tries + 1
         # If any failed try may have arrived, the whole send may have arrived.
         maybe_sent = maybe_sent or result.maybe_sent

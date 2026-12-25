@@ -12,14 +12,14 @@ def find_retry_after(headers):
     return ""
 
 
-def send_email_with_sdk(client, address, key, email, idempotency_key=""):
+def send_email_with_sdk(client, address, key, email, idempotency_key="", approved=""):
     # The twin of send_email in delivery.py: one try, made by Resend's package.
     # The same guards run first, because the package has none.
-    refusals = find_refusals(address, email.to)
+    refusals = find_refusals(address, email.to, approved)
     if refusals:
         return SendResult(0, "", refusals, False, "")
 
-    # Always set the address: without it the package uses the real Resend.
+    # Always set the address: without it the package picks one by itself.
     resend.api_url = address
     resend.api_key = key
     resend.default_http_client = client

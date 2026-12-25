@@ -174,7 +174,7 @@ def check_signups(content, run_date):
         except ValidationError as error:
             # Pydantic gathers every field that failed, not just the first.
             for failure in error.errors():
-                field = failure["loc"][0]  # the name of the field that failed
+                field = str(failure["loc"][0])  # the name of the field that failed, as text
                 problems.append(Problem(line_number, field, failure["msg"]))
             continue
 

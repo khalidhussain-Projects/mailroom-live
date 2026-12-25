@@ -177,8 +177,8 @@ reflect the new ceiling.
 - **The key and the address come from the environment.** `RESEND_API_KEY`
   and `RESEND_API_URL`, defaulting to `re_practice` and
   `http://localhost:4000`. Never write a real key in the code or in git.
-- **Sending works only against localhost.** `send_email` in `delivery.py`
-  refuses any other address, and any recipient not at `@example.com` or
+- **Sending works only against localhost, except `send-one --real`.**
+  `send_email` in `delivery.py` refuses any other address, and any recipient not at `@example.com` or
   `@resend.dev`. Never remove or go around these guards. Tests must not need
   the server: they use the `FakeServer` class in `test_mailroom.py`.
 - **Handle each status on purpose. Never retry a 4xx, except `429`.** Code
@@ -207,6 +207,13 @@ reflect the new ceiling.
   the plan's order, whichever send finishes first. Each email of a plan has
   the label `run date/issue file/address` (`make_label`), so running the same
   send again doesn't send anyone a second email.
+- **Real sending: one email, to one approved address.** The learner approved
+  `send-one --real`, to their own inbox only. It needs a real key in
+  `RESEND_API_KEY` and that exact address in `RESEND_REAL_TO`; anything else
+  is refused. Both live in the learner's terminal, never in the code, the
+  tests, the notes or git, because this repo is public. `send` (the whole
+  list) must never accept `--real`. An AI assistant never adds another
+  address or widens this without the learner's clear yes.
 - **Resend's own package only through `send_email_with_sdk`.** If nobody sets
   its address, the `resend` package talks to the real Resend. So only
   `delivery_sdk.py` calls it, after the same two guards, and it always sets
@@ -283,10 +290,11 @@ mailroom/                (a.k.a. mailroom-live project root)
 │                                     #   uv run mailroom send <issue file> --dry-run [--run-date YYYY-MM-DD]
 │                                     #     (checks the issue, then writes outbox/plan.json)
 │                                     #   uv run mailroom send <issue file> [--run-date YYYY-MM-DD]
-│                                     #     [--latency SECONDS] [--at-once N]
+│                                     #     [--latency SECONDS] [--at-once N | --sdk]
 │                                     #     (sends the whole plan to the practice server, one by one
-│                                     #     or at most N at once, and prints the time it took)
-│                                     #   uv run mailroom send-one <issue file> --to <address> [--sdk]
+│                                     #     or at most N at once, and prints the time it took;
+│                                     #     --sdk uses Resend's own package, one by one only)
+│                                     #   uv run mailroom send-one <issue file> --to <address> [--sdk] [--real]
 │                                     #     (sends one email to the practice server, prints the
 │                                     #     status code, the id, and the email's status)
 ├── test_mailroom.py    # pytest tests, one per behavior (run: uv run pytest)

@@ -21,7 +21,7 @@ from mailroom.subscribers_and_dates import (
 from mailroom.issue import Issue, check_issue
 from mailroom.signups import check_signups, missing_columns
 from mailroom.sending import build_send_plan, plan_email, make_label
-from mailroom.delivery import send_email, send_with_retries, get_status_with_retries, is_local_address
+from mailroom.delivery import REAL_ADDRESS, send_email, send_with_retries, get_status_with_retries, is_local_address
 from mailroom.delivery_sdk import send_email_with_sdk
 from mailroom.send_many import send_one_by_one, send_at_once
 
@@ -132,6 +132,20 @@ def get_server_key():
     return os.environ.get("RESEND_API_KEY", "re_practice")
 
 
+def get_real_settings():
+    # For send-one --real. Both come from the terminal: a real key and a real
+    # person's address must never be in the code or in git.
+    key = os.environ.get("RESEND_API_KEY", "")
+    approved = os.environ.get("RESEND_REAL_TO", "")
+    if not key or key == "re_practice":
+        print("--real needs your real key in RESEND_API_KEY.")
+        sys.exit(2)
+    if not approved:
+        print("--real needs the one approved address in RESEND_REAL_TO.")
+        sys.exit(2)
+    return key, approved
+
+
 def get_latency(words):
     # Seconds to wait before each request. 0 if --latency wasn't typed.
     if "--latency" not in words:
@@ -162,7 +176,7 @@ async def send_plan_at_once(address, key, emails, labels, latency, limit):
         return await send_at_once(client, asyncio, address, key, emails, labels, latency, limit)
 
 
-def send_plan(plan, issue_name, latency, limit):
+def send_plan(plan, issue_name, latency, limit, use_sdk):
     # Send every email of the plan, then print each result in the plan's order.
     address = get_server_address()
     key = get_server_key()
@@ -179,6 +193,10 @@ def send_plan(plan, issue_name, latency, limit):
     if limit:
         results = asyncio.run(send_plan_at_once(address, key, plan.entries, labels, latency, limit))
         how = f"at most {limit} at once"
+    elif use_sdk:
+        sdk_client = resend.RequestsClient(timeout=5)
+        results = send_one_by_one(sdk_client, time, address, key, plan.entries, labels, latency, send=send_email_with_sdk)
+        how = "one by one with the SDK"
     else:
         with httpx.Client(trust_env=False, timeout=5) as client:
             results = send_one_by_one(client, time, address, key, plan.entries, labels, latency)
@@ -205,12 +223,20 @@ def run_send(words):
     # With --dry-run nothing is sent: the plan is only written to a file.
     if len(words) < 2:
         print("Usage: uv run mailroom send <issue file> [--dry-run] [--run-date YYYY-MM-DD]")
-        print("       [--latency SECONDS] [--at-once HOW_MANY]")
+        print("       [--latency SECONDS] [--at-once HOW_MANY | --sdk]")
         sys.exit(1)
+
+    if "--real" in words:
+        print("--real works only with send-one, never with the whole list.")
+        sys.exit(2)
 
     # Read the options first, so a typing mistake stops before anything is sent.
     latency = get_latency(words)
     limit = get_limit(words)
+    use_sdk = "--sdk" in words
+    if use_sdk and limit:
+        print("--sdk sends one by one, so it can't be used with --at-once.")
+        sys.exit(2)
 
     path = words[1]
     if not os.path.exists(path):
@@ -234,7 +260,7 @@ def run_send(words):
     plan = build_send_plan(issue, subscribers, run_date)
 
     if "--dry-run" not in words:
-        send_plan(plan, os.path.basename(path), latency, limit)
+        send_plan(plan, os.path.basename(path), latency, limit, use_sdk)
 
     # Turn the plan into plain lists and dictionaries, so json can write it.
     entries = []
@@ -253,7 +279,7 @@ def run_send_one(words):
     # uv run mailroom send-one issues/issue-01.md --to delivered@resend.dev
     to = get_option(words, "--to")
     if len(words) < 2 or not to:
-        print("Usage: uv run mailroom send-one <issue file> --to <email address> [--sdk]")
+        print("Usage: uv run mailroom send-one <issue file> --to <email address> [--sdk] [--real]")
         sys.exit(1)
 
     path = words[1]
@@ -272,6 +298,10 @@ def run_send_one(words):
     # The address and the key come from the environment, never from the code.
     address = get_server_address()
     key = get_server_key()
+    approved = ""  # "" means: practice server only
+    if "--real" in words:
+        address = REAL_ADDRESS
+        key, approved = get_real_settings()
 
     # trust_env=False: ignore the computer's proxy settings, so a request to
     # localhost can't be passed on to another computer.
@@ -283,9 +313,9 @@ def run_send_one(words):
     if "--sdk" in words:
         # The same send, made by Resend's own package. Its limit is normally 30 seconds.
         sdk_client = resend.RequestsClient(timeout=5)
-        result = send_with_retries(sdk_client, time, address, key, email, idempotency_key, send=send_email_with_sdk)
+        result = send_with_retries(sdk_client, time, address, key, email, idempotency_key, send=send_email_with_sdk, approved=approved)
     else:
-        result = send_with_retries(client, time, address, key, email, idempotency_key, send=send_email)
+        result = send_with_retries(client, time, address, key, email, idempotency_key, send=send_email, approved=approved)
     if result.status_code == 0:
         for problem in result.problems:
             print(problem)
@@ -303,6 +333,9 @@ def run_send_one(words):
             print("The email may have been sent. Check before sending it again.")
         sys.exit(1)
     print(f"Id: {result.email_id}")
+    if approved:
+        print("The real Resend accepted it. Check your inbox, and the spam folder too.")
+        sys.exit(0)
 
     found = get_status_with_retries(client, time, address, key, result.email_id)
     if found.problems:
